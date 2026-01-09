@@ -38,6 +38,7 @@
  */
 import { encodePktLine, FLUSH_PKT } from './pkt-line';
 import * as pako from 'pako';
+import { parseFilterSpec, shouldFilterObject, validateFilterSpec } from './partial-clone';
 /**
  * Side-band channel types for multiplexed output.
  *
@@ -860,13 +861,32 @@ export async function generatePackfile(store, wants, haves, options) {
     if (onProgress) {
         onProgress(`Counting objects: ${objectShas.length}, done.`);
     }
-    // Gather object data
+    // Parse filter specification if provided
+    let filter;
+    if (options?.filterSpec) {
+        const validation = validateFilterSpec(options.filterSpec);
+        if (validation.valid) {
+            filter = parseFilterSpec(options.filterSpec);
+        }
+    }
+    // Gather object data, applying filter if specified
     const objects = [];
+    const filteredObjects = [];
     for (const sha of objectShas) {
         const obj = await store.getObject(sha);
         if (obj) {
-            objects.push({ sha, type: obj.type, data: obj.data });
+            // Apply filter if specified
+            if (filter && shouldFilterObject(filter, obj.type, obj.data.length)) {
+                filteredObjects.push(sha);
+            }
+            else {
+                objects.push({ sha, type: obj.type, data: obj.data });
+            }
         }
+    }
+    // Report filtering progress if objects were filtered
+    if (onProgress && filteredObjects.length > 0) {
+        onProgress(`Filtering objects: ${filteredObjects.length} filtered out`);
     }
     // Report compression progress
     if (onProgress) {
@@ -880,7 +900,9 @@ export async function generatePackfile(store, wants, haves, options) {
     return {
         packfile,
         objectCount: objects.length,
-        includedObjects: objectShas
+        includedObjects: objects.map(o => o.sha),
+        filteredCount: filteredObjects.length > 0 ? filteredObjects.length : undefined,
+        filteredObjects: filteredObjects.length > 0 ? filteredObjects : undefined
     };
 }
 /**
@@ -1056,6 +1078,7 @@ export async function handleFetch(session, request, store) {
     let depth;
     let done = false;
     let sideBand = false;
+    let filterSpec;
     // Parse request
     for (const line of lines) {
         const trimmed = line.trim();
@@ -1077,6 +1100,11 @@ export async function handleFetch(session, request, store) {
         }
         else if (trimmed.startsWith('deepen ')) {
             depth = parseInt(trimmed.slice(7), 10);
+        }
+        else if (trimmed.startsWith('filter ')) {
+            // Parse filter specification for partial clone
+            filterSpec = trimmed.slice(7).trim();
+            session.filterSpec = filterSpec;
         }
         else if (trimmed === 'done') {
             done = true;
@@ -1108,7 +1136,8 @@ export async function handleFetch(session, request, store) {
         const packResult = await generatePackfile(store, session.wants, session.commonAncestors, {
             onProgress: sideBand ? undefined : undefined,
             thinPack: session.capabilities.thinPack,
-            clientHasObjects: session.commonAncestors
+            clientHasObjects: session.commonAncestors,
+            filterSpec: session.filterSpec
         });
         // Add packfile data
         if (sideBand) {

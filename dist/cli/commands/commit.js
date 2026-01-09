@@ -191,6 +191,16 @@ async function updateRef(cwd, sha) {
  */
 export async function commitCommand(ctx) {
     const { cwd, options, stdout, stderr } = ctx;
+    // Handle --help
+    if (options.help) {
+        stdout('Usage: gitx commit [options]');
+        stdout('');
+        stdout('Options:');
+        stdout('  -m <message>  Commit message');
+        stdout('  --amend       Amend the previous commit');
+        stdout('  -a            Stage all modified tracked files');
+        return;
+    }
     // Check for message option
     const message = options.m;
     const amend = options.amend;

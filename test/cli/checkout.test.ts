@@ -107,12 +107,21 @@ async function createMockGitRepo(basePath: string, options: {
     await fs.writeFile(path.join(gitDir, 'HEAD'), `ref: refs/heads/${currentBranch}\n`)
   }
 
-  // Create working tree files
+  // Create working tree files and store indexed content
   if (options.files) {
+    // Create mock index directory to store original content
+    const mockIndexDir = path.join(gitDir, 'mock-index')
+    await fs.mkdir(mockIndexDir, { recursive: true })
+
     for (const [filePath, content] of Object.entries(options.files)) {
       const fullPath = path.join(basePath, filePath)
       await fs.mkdir(path.dirname(fullPath), { recursive: true })
       await fs.writeFile(fullPath, content)
+
+      // Store in mock index for checkout restoration
+      const indexPath = path.join(mockIndexDir, filePath)
+      await fs.mkdir(path.dirname(indexPath), { recursive: true })
+      await fs.writeFile(indexPath, content)
     }
   }
 

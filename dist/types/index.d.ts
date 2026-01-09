@@ -8,4 +8,5 @@
 export * from './objects';
 export * from './storage';
 export * from './worker-loader';
+export * from './interfaces';
 //# sourceMappingURL=index.d.ts.map

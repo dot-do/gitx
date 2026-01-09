@@ -134,7 +134,7 @@ export async function diffCommand(ctx) {
 export async function getUnstagedDiff(repoPath) {
     const entries = [];
     let insertions = 0;
-    let deletions = 0;
+    const deletions = 0;
     try {
         // Find all files in the repository
         const files = await walkDirectory(repoPath, repoPath);
@@ -197,7 +197,7 @@ export async function getUnstagedDiff(repoPath) {
 export async function getStagedDiff(repoPath) {
     const entries = [];
     let insertions = 0;
-    let deletions = 0;
+    const deletions = 0;
     try {
         // Find all files in the repository
         const files = await walkDirectory(repoPath, repoPath);
@@ -302,7 +302,7 @@ export async function getBranchDiff(repoPath, fromBranch, toBranch) {
 export async function getFileDiff(repoPath, filePath, options) {
     const entries = [];
     let insertions = 0;
-    let deletions = 0;
+    const deletions = 0;
     // Check if it's a glob pattern
     const isGlob = filePath.includes('*');
     if (!isGlob) {
@@ -351,12 +351,15 @@ export async function getFileDiff(repoPath, filePath, options) {
  *
  * @description Uses the Myers diff algorithm (via LCS) to compute the
  * minimal edit distance between two content strings and returns the
- * result as unified diff hunks.
+ * result as unified diff hunks. Can optionally use histogram or patience
+ * algorithms for better results with files containing many repeated sections.
  *
  * @param oldContent - Original content string
  * @param newContent - New content string
  * @param options - Diff options
  * @param options.context - Number of context lines (default: 3)
+ * @param options.algorithm - Diff algorithm: 'myers' (default), 'patience', or 'histogram'
+ * @param options.histogram - Shorthand for algorithm: 'histogram'
  * @returns Array of DiffHunk objects representing the changes
  *
  * @example
@@ -364,9 +367,18 @@ export async function getFileDiff(repoPath, filePath, options) {
  *   'line1\nline2\nline3',
  *   'line1\nmodified\nline3'
  * )
+ *
+ * @example
+ * // Using histogram algorithm for better results with repeated sections
+ * const hunks = computeUnifiedDiff(oldContent, newContent, { histogram: true })
+ *
+ * @example
+ * // Using patience algorithm for better anchoring on unique lines
+ * const hunks = computeUnifiedDiff(oldContent, newContent, { patience: true })
  */
 export function computeUnifiedDiff(oldContent, newContent, options) {
     const contextLines = options?.context ?? 3;
+    const algorithm = options?.patience ? 'patience' : (options?.histogram ? 'histogram' : (options?.algorithm ?? 'myers'));
     const oldLines = oldContent ? oldContent.split('\n') : [];
     const newLines = newContent ? newContent.split('\n') : [];
     // Handle empty old content (new file)
@@ -400,9 +412,19 @@ export function computeUnifiedDiff(oldContent, newContent, options) {
                 }))
             }];
     }
-    // Use Myers diff algorithm (simplified LCS approach)
-    const lcs = computeLCS(oldLines, newLines);
-    const diff = generateDiffFromLCS(oldLines, newLines, lcs);
+    // Select diff algorithm
+    let diff;
+    if (algorithm === 'histogram') {
+        diff = computeHistogramDiff(oldLines, newLines);
+    }
+    else if (algorithm === 'patience') {
+        diff = computePatienceDiff(oldLines, newLines);
+    }
+    else {
+        // Default: Myers algorithm (simplified LCS approach)
+        const lcs = computeLCS(oldLines, newLines);
+        diff = generateDiffFromLCS(oldLines, newLines, lcs);
+    }
     // Group into hunks with context
     return groupIntoHunks(diff, oldLines.length, newLines.length, contextLines);
 }
@@ -462,6 +484,450 @@ function generateDiffFromLCS(oldLines, newLines, dp) {
         }
     }
     return result;
+}
+/**
+ * Build a histogram of line occurrences for both old and new content.
+ *
+ * @param oldLines - Lines from old content
+ * @param newLines - Lines from new content
+ * @param oldStart - Starting index in old lines
+ * @param oldEnd - Ending index in old lines (exclusive)
+ * @param newStart - Starting index in new lines
+ * @param newEnd - Ending index in new lines (exclusive)
+ * @returns Map of line content to occurrence information
+ */
+function buildHistogram(oldLines, newLines, oldStart, oldEnd, newStart, newEnd) {
+    const histogram = new Map();
+    // Count occurrences in old lines
+    for (let i = oldStart; i < oldEnd; i++) {
+        const line = oldLines[i];
+        let occ = histogram.get(line);
+        if (!occ) {
+            occ = { content: line, oldIndices: [], newIndices: [], count: 0 };
+            histogram.set(line, occ);
+        }
+        occ.oldIndices.push(i);
+        occ.count++;
+    }
+    // Count occurrences in new lines
+    for (let i = newStart; i < newEnd; i++) {
+        const line = newLines[i];
+        let occ = histogram.get(line);
+        if (!occ) {
+            occ = { content: line, oldIndices: [], newIndices: [], count: 0 };
+            histogram.set(line, occ);
+        }
+        occ.newIndices.push(i);
+        occ.count++;
+    }
+    return histogram;
+}
+/**
+ * Find low-occurrence common lines (anchors) for histogram diff.
+ *
+ * @description Finds lines that appear in both old and new content with the
+ * lowest occurrence count. These serve as reliable anchors for alignment.
+ *
+ * @param histogram - Map of line occurrences
+ * @returns Array of anchor matches sorted by position
+ */
+function findHistogramAnchors(histogram) {
+    // Find lines that appear in both files
+    const commonLines = [];
+    for (const occ of histogram.values()) {
+        if (occ.oldIndices.length > 0 && occ.newIndices.length > 0) {
+            commonLines.push({
+                occ,
+                totalCount: occ.oldIndices.length + occ.newIndices.length
+            });
+        }
+    }
+    // Sort by occurrence count (lowest first) for better anchor selection
+    commonLines.sort((a, b) => a.totalCount - b.totalCount);
+    // Build anchors by matching positions
+    const anchors = [];
+    const usedOld = new Set();
+    const usedNew = new Set();
+    for (const { occ } of commonLines) {
+        // For each line, try to match old and new indices
+        // Prefer matching indices that maintain order
+        for (const oldIdx of occ.oldIndices) {
+            if (usedOld.has(oldIdx))
+                continue;
+            for (const newIdx of occ.newIndices) {
+                if (usedNew.has(newIdx))
+                    continue;
+                // Check if this anchor would maintain order with existing anchors
+                let valid = true;
+                for (const anchor of anchors) {
+                    if ((oldIdx < anchor.oldIdx && newIdx > anchor.newIdx) ||
+                        (oldIdx > anchor.oldIdx && newIdx < anchor.newIdx)) {
+                        valid = false;
+                        break;
+                    }
+                }
+                if (valid) {
+                    anchors.push({ oldIdx, newIdx, content: occ.content });
+                    usedOld.add(oldIdx);
+                    usedNew.add(newIdx);
+                    break;
+                }
+            }
+        }
+    }
+    // Sort anchors by old index
+    anchors.sort((a, b) => a.oldIdx - b.oldIdx);
+    return anchors;
+}
+/**
+ * Compute histogram diff between two line arrays.
+ *
+ * @description The histogram diff algorithm is an enhanced version of patience
+ * diff that uses occurrence counting to find optimal anchors. It performs better
+ * than standard LCS on files with many repeated sections (like code with boilerplate).
+ *
+ * Algorithm:
+ * 1. Build histogram of line occurrences in both files
+ * 2. Find low-occurrence common lines as anchors
+ * 3. Match anchors between files
+ * 4. Recursively apply algorithm to regions between anchors
+ * 5. Fall back to LCS for regions without anchors
+ *
+ * @param oldLines - Lines from old content
+ * @param newLines - Lines from new content
+ * @returns Array of DiffOp operations
+ *
+ * @example
+ * const diff = computeHistogramDiff(oldLines, newLines)
+ */
+export function computeHistogramDiff(oldLines, newLines) {
+    return histogramDiffRegion(oldLines, newLines, 0, oldLines.length, 0, newLines.length, 0);
+}
+/**
+ * Recursively compute histogram diff for a region.
+ *
+ * @param oldLines - All old lines
+ * @param newLines - All new lines
+ * @param oldStart - Start index in old lines
+ * @param oldEnd - End index in old lines (exclusive)
+ * @param newStart - Start index in new lines
+ * @param newEnd - End index in new lines (exclusive)
+ * @param depth - Recursion depth (for limiting)
+ * @returns Array of DiffOp operations
+ */
+function histogramDiffRegion(oldLines, newLines, oldStart, oldEnd, newStart, newEnd, depth) {
+    // Base case: empty regions
+    if (oldStart >= oldEnd && newStart >= newEnd) {
+        return [];
+    }
+    // All old lines deleted
+    if (oldStart >= oldEnd) {
+        const result = [];
+        for (let i = newStart; i < newEnd; i++) {
+            result.push({
+                type: 'addition',
+                newLineNo: i + 1,
+                content: newLines[i]
+            });
+        }
+        return result;
+    }
+    // All new lines are additions
+    if (newStart >= newEnd) {
+        const result = [];
+        for (let i = oldStart; i < oldEnd; i++) {
+            result.push({
+                type: 'deletion',
+                oldLineNo: i + 1,
+                content: oldLines[i]
+            });
+        }
+        return result;
+    }
+    // Limit recursion depth to avoid stack overflow on pathological cases
+    const MAX_DEPTH = 100;
+    if (depth > MAX_DEPTH) {
+        // Fall back to simple LCS
+        return fallbackLCSDiff(oldLines, newLines, oldStart, oldEnd, newStart, newEnd);
+    }
+    // Build histogram and find anchors
+    const histogram = buildHistogram(oldLines, newLines, oldStart, oldEnd, newStart, newEnd);
+    const anchors = findHistogramAnchors(histogram);
+    // If no anchors found, fall back to LCS
+    if (anchors.length === 0) {
+        return fallbackLCSDiff(oldLines, newLines, oldStart, oldEnd, newStart, newEnd);
+    }
+    // Build diff by processing regions between anchors
+    const result = [];
+    let currentOld = oldStart;
+    let currentNew = newStart;
+    for (const anchor of anchors) {
+        // Recursively diff region before this anchor
+        if (currentOld < anchor.oldIdx || currentNew < anchor.newIdx) {
+            const beforeDiff = histogramDiffRegion(oldLines, newLines, currentOld, anchor.oldIdx, currentNew, anchor.newIdx, depth + 1);
+            result.push(...beforeDiff);
+        }
+        // Add the anchor as context
+        result.push({
+            type: 'context',
+            oldLineNo: anchor.oldIdx + 1,
+            newLineNo: anchor.newIdx + 1,
+            content: anchor.content
+        });
+        currentOld = anchor.oldIdx + 1;
+        currentNew = anchor.newIdx + 1;
+    }
+    // Recursively diff region after last anchor
+    if (currentOld < oldEnd || currentNew < newEnd) {
+        const afterDiff = histogramDiffRegion(oldLines, newLines, currentOld, oldEnd, currentNew, newEnd, depth + 1);
+        result.push(...afterDiff);
+    }
+    return result;
+}
+/**
+ * Fallback LCS-based diff for regions without histogram anchors.
+ *
+ * @param oldLines - All old lines
+ * @param newLines - All new lines
+ * @param oldStart - Start index in old lines
+ * @param oldEnd - End index in old lines (exclusive)
+ * @param newStart - Start index in new lines
+ * @param newEnd - End index in new lines (exclusive)
+ * @returns Array of DiffOp operations
+ */
+function fallbackLCSDiff(oldLines, newLines, oldStart, oldEnd, newStart, newEnd) {
+    const oldSlice = oldLines.slice(oldStart, oldEnd);
+    const newSlice = newLines.slice(newStart, newEnd);
+    if (oldSlice.length === 0 && newSlice.length === 0) {
+        return [];
+    }
+    if (oldSlice.length === 0) {
+        return newSlice.map((line, i) => ({
+            type: 'addition',
+            newLineNo: newStart + i + 1,
+            content: line
+        }));
+    }
+    if (newSlice.length === 0) {
+        return oldSlice.map((line, i) => ({
+            type: 'deletion',
+            oldLineNo: oldStart + i + 1,
+            content: line
+        }));
+    }
+    // Compute LCS for the slice
+    const dp = computeLCS(oldSlice, newSlice);
+    // Generate diff with correct line numbers
+    const result = [];
+    let i = oldSlice.length;
+    let j = newSlice.length;
+    while (i > 0 || j > 0) {
+        if (i > 0 && j > 0 && oldSlice[i - 1] === newSlice[j - 1]) {
+            result.unshift({
+                type: 'context',
+                oldLineNo: oldStart + i,
+                newLineNo: newStart + j,
+                content: oldSlice[i - 1]
+            });
+            i--;
+            j--;
+        }
+        else if (j > 0 && (i === 0 || dp[i][j - 1] >= dp[i - 1][j])) {
+            result.unshift({
+                type: 'addition',
+                newLineNo: newStart + j,
+                content: newSlice[j - 1]
+            });
+            j--;
+        }
+        else if (i > 0) {
+            result.unshift({
+                type: 'deletion',
+                oldLineNo: oldStart + i,
+                content: oldSlice[i - 1]
+            });
+            i--;
+        }
+    }
+    return result;
+}
+// ============================================================================
+// Patience Diff Algorithm
+// ============================================================================
+/**
+ * Compute patience diff between two line arrays.
+ *
+ * @description The patience diff algorithm finds unique common lines between
+ * the two files and uses them as anchors. It then recursively applies the
+ * algorithm to regions between anchors. This produces more human-readable
+ * diffs for code with structural changes.
+ *
+ * @param oldLines - Lines from old content
+ * @param newLines - Lines from new content
+ * @returns Array of DiffOp operations
+ *
+ * @example
+ * const diff = computePatienceDiff(oldLines, newLines)
+ */
+export function computePatienceDiff(oldLines, newLines) {
+    return patienceDiffRegion(oldLines, newLines, 0, oldLines.length, 0, newLines.length, 0);
+}
+/**
+ * Recursively compute patience diff for a region.
+ */
+function patienceDiffRegion(oldLines, newLines, oldStart, oldEnd, newStart, newEnd, depth) {
+    // Base cases
+    if (oldStart >= oldEnd && newStart >= newEnd) {
+        return [];
+    }
+    if (oldStart >= oldEnd) {
+        const result = [];
+        for (let i = newStart; i < newEnd; i++) {
+            result.push({
+                type: 'addition',
+                newLineNo: i + 1,
+                content: newLines[i]
+            });
+        }
+        return result;
+    }
+    if (newStart >= newEnd) {
+        const result = [];
+        for (let i = oldStart; i < oldEnd; i++) {
+            result.push({
+                type: 'deletion',
+                oldLineNo: i + 1,
+                content: oldLines[i]
+            });
+        }
+        return result;
+    }
+    // Limit recursion depth
+    const MAX_DEPTH = 100;
+    if (depth > MAX_DEPTH) {
+        return fallbackLCSDiff(oldLines, newLines, oldStart, oldEnd, newStart, newEnd);
+    }
+    // Find unique lines in each file within this region
+    const oldUnique = new Map(); // line -> index (or -1 if not unique)
+    for (let i = oldStart; i < oldEnd; i++) {
+        const line = oldLines[i];
+        if (oldUnique.has(line)) {
+            oldUnique.set(line, -1); // Mark as not unique
+        }
+        else {
+            oldUnique.set(line, i);
+        }
+    }
+    const newUnique = new Map();
+    for (let i = newStart; i < newEnd; i++) {
+        const line = newLines[i];
+        if (newUnique.has(line)) {
+            newUnique.set(line, -1);
+        }
+        else {
+            newUnique.set(line, i);
+        }
+    }
+    // Find unique common lines (appear exactly once in both)
+    const uniqueCommon = [];
+    for (const [line, oldIdx] of oldUnique) {
+        if (oldIdx === -1)
+            continue; // Not unique in old
+        const newIdx = newUnique.get(line);
+        if (newIdx !== undefined && newIdx !== -1) {
+            uniqueCommon.push({ oldIdx, newIdx, content: line });
+        }
+    }
+    // Sort by old index
+    uniqueCommon.sort((a, b) => a.oldIdx - b.oldIdx);
+    // Find longest increasing subsequence of new indices (patience sorting)
+    const lis = longestIncreasingSubsequence(uniqueCommon.map(u => u.newIdx));
+    // Build anchors from LIS
+    const anchors = [];
+    for (const idx of lis) {
+        anchors.push(uniqueCommon[idx]);
+    }
+    // If no anchors, fall back to LCS
+    if (anchors.length === 0) {
+        return fallbackLCSDiff(oldLines, newLines, oldStart, oldEnd, newStart, newEnd);
+    }
+    // Build diff by processing regions between anchors
+    const result = [];
+    let currentOld = oldStart;
+    let currentNew = newStart;
+    for (const anchor of anchors) {
+        // Recursively diff region before this anchor
+        if (currentOld < anchor.oldIdx || currentNew < anchor.newIdx) {
+            const beforeDiff = patienceDiffRegion(oldLines, newLines, currentOld, anchor.oldIdx, currentNew, anchor.newIdx, depth + 1);
+            result.push(...beforeDiff);
+        }
+        // Add the anchor as context
+        result.push({
+            type: 'context',
+            oldLineNo: anchor.oldIdx + 1,
+            newLineNo: anchor.newIdx + 1,
+            content: anchor.content
+        });
+        currentOld = anchor.oldIdx + 1;
+        currentNew = anchor.newIdx + 1;
+    }
+    // Recursively diff region after last anchor
+    if (currentOld < oldEnd || currentNew < newEnd) {
+        const afterDiff = patienceDiffRegion(oldLines, newLines, currentOld, oldEnd, currentNew, newEnd, depth + 1);
+        result.push(...afterDiff);
+    }
+    return result;
+}
+/**
+ * Find longest increasing subsequence indices.
+ *
+ * @description Uses patience sorting algorithm to find the longest increasing
+ * subsequence in O(n log n) time.
+ *
+ * @param arr - Array of numbers
+ * @returns Array of indices forming the LIS
+ */
+function longestIncreasingSubsequence(arr) {
+    if (arr.length === 0)
+        return [];
+    // piles[i] = { value, prevIdx in arr }
+    const piles = [];
+    for (let i = 0; i < arr.length; i++) {
+        const value = arr[i];
+        // Binary search for the pile to place this card
+        let lo = 0;
+        let hi = piles.length;
+        while (lo < hi) {
+            const mid = Math.floor((lo + hi) / 2);
+            const topOfPile = piles[mid][piles[mid].length - 1];
+            if (topOfPile.value < value) {
+                lo = mid + 1;
+            }
+            else {
+                hi = mid;
+            }
+        }
+        // Previous pile index for backtracking
+        const prevPileIdx = lo > 0 ? piles[lo - 1].length - 1 : -1;
+        const card = { value, arrIdx: i, prevPileIdx };
+        if (lo === piles.length) {
+            piles.push([card]);
+        }
+        else {
+            piles[lo].push(card);
+        }
+    }
+    // Backtrack to find the LIS
+    const lisIndices = [];
+    let pileIdx = piles.length - 1;
+    let cardIdx = piles[pileIdx].length - 1;
+    while (pileIdx >= 0) {
+        const card = piles[pileIdx][cardIdx];
+        lisIndices.unshift(card.arrIdx);
+        cardIdx = card.prevPileIdx;
+        pileIdx--;
+    }
+    return lisIndices;
 }
 /**
  * Group diff operations into hunks with context

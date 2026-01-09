@@ -197,29 +197,27 @@ export function formatCommitMessage(message, options = {}) {
     }
     // Strip whitespace (for 'whitespace', 'strip', 'scissors', 'default')
     // Note: verbatim check already handled above, so this always runs
-    if (true) {
-        // Strip leading/trailing whitespace from each line
-        const lines = result.split('\n');
-        const trimmedLines = lines.map(line => line.trim());
-        // Collapse multiple blank lines into one
-        const collapsedLines = [];
-        let lastWasBlank = false;
-        for (const line of trimmedLines) {
-            if (line === '') {
-                if (!lastWasBlank) {
-                    collapsedLines.push(line);
-                }
-                lastWasBlank = true;
-            }
-            else {
+    // Strip leading/trailing whitespace from each line
+    const lines = result.split('\n');
+    const trimmedLines = lines.map(line => line.trim());
+    // Collapse multiple blank lines into one
+    const collapsedLines = [];
+    let lastWasBlank = false;
+    for (const line of trimmedLines) {
+        if (line === '') {
+            if (!lastWasBlank) {
                 collapsedLines.push(line);
-                lastWasBlank = false;
             }
+            lastWasBlank = true;
         }
-        result = collapsedLines.join('\n');
-        // Trim leading/trailing blank lines
-        result = result.replace(/^\n+/, '').replace(/\n+$/, '');
+        else {
+            collapsedLines.push(line);
+            lastWasBlank = false;
+        }
     }
+    result = collapsedLines.join('\n');
+    // Trim leading/trailing blank lines
+    result = result.replace(/^\n+/, '').replace(/\n+$/, '');
     // Wrap body (not subject) if wrapColumn is specified
     if (wrapColumn > 0 && result.length > 0) {
         const lines = result.split('\n');

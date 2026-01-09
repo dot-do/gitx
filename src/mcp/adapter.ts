@@ -45,7 +45,7 @@
  * )
  */
 
-import { gitTools, type MCPToolResult } from './tools'
+import { gitTools, type MCPToolResult, type ToolContext, type RepositoryContext } from './tools'
 
 /**
  * JSON-RPC 2.0 error codes and MCP-specific error codes.
@@ -294,8 +294,8 @@ export interface MCPToolInfo {
     properties?: Record<string, unknown>
     required?: string[]
   }
-  /** Async function that executes the tool */
-  handler: (params: Record<string, unknown>) => Promise<MCPToolResult>
+  /** Async function that executes the tool (receives context via DI) */
+  handler: (params: Record<string, unknown>, context?: ToolContext) => Promise<MCPToolResult>
 }
 
 /**
@@ -433,6 +433,8 @@ export class MCPAdapter {
   private resources: Map<string, MCPResourceInfo> = new Map()
   /** @internal */
   private prompts: Map<string, MCPPromptInfo> = new Map()
+  /** @internal Repository context for dependency injection */
+  private repositoryContext: RepositoryContext | null = null
 
   /**
    * Create a new MCP adapter instance.
@@ -452,6 +454,36 @@ export class MCPAdapter {
       version: config?.version || '1.0.0',
       capabilities: config?.capabilities || ['tools'],
     }
+  }
+
+  /**
+   * Set the repository context for tool operations.
+   *
+   * @description
+   * Sets the repository context that will be passed to tool handlers
+   * via dependency injection. This enables thread-safe tool execution
+   * without relying on global state.
+   *
+   * @param ctx - The repository context to use, or null to clear it
+   *
+   * @example
+   * adapter.setRepositoryContext({
+   *   objectStore: myObjectStore,
+   *   refStore: myRefStore,
+   *   index: myIndex
+   * })
+   */
+  setRepositoryContext(ctx: RepositoryContext | null): void {
+    this.repositoryContext = ctx
+  }
+
+  /**
+   * Get the current repository context.
+   *
+   * @returns The current repository context, or null if not set
+   */
+  getRepositoryContext(): RepositoryContext | null {
+    return this.repositoryContext
   }
 
   /**
@@ -880,22 +912,22 @@ export class MCPAdapter {
    */
   private handleInitialize(request: MCPRequest): MCPResponse {
     const params = request.params || {}
-    const protocolVersion = (params.protocolVersion as string) || '2024-11-05'
+    const protocolVersion = (params['protocolVersion'] as string) || '2024-11-05'
 
     const capabilities: Record<string, unknown> = {}
     if (this.hasCapability('tools')) {
-      capabilities.tools = {}
+      capabilities['tools'] = {}
     }
     if (this.hasCapability('resources')) {
-      capabilities.resources = {}
+      capabilities['resources'] = {}
     }
     if (this.hasCapability('prompts')) {
-      capabilities.prompts = {}
+      capabilities['prompts'] = {}
     }
 
     return {
       jsonrpc: '2.0',
-      id: request.id,
+      id: request.id ?? null,
       result: {
         protocolVersion,
         serverInfo: {
@@ -947,7 +979,14 @@ export class MCPAdapter {
     }
 
     const params = request.params || {}
-    const toolName = params.name as string
+    const toolName = params.name
+    if (typeof toolName !== 'string' || !toolName) {
+      return this.errorResponse(
+        request.id,
+        MCPErrorCode.INVALID_PARAMS,
+        'Tool name must be a non-empty string'
+      )
+    }
     const toolArgs = (params.arguments || {}) as Record<string, unknown>
 
     const tool = this.tools.get(toolName)
@@ -970,9 +1009,12 @@ export class MCPAdapter {
       )
     }
 
-    // Execute tool
+    // Execute tool with dependency-injected context
     try {
-      const result = await tool.handler(toolArgs)
+      const toolContext: ToolContext = {
+        repository: this.repositoryContext
+      }
+      const result = await tool.handler(toolArgs, toolContext)
       return {
         jsonrpc: '2.0',
         id: request.id,
@@ -1098,7 +1140,14 @@ export class MCPAdapter {
     }
 
     const params = request.params || {}
-    const uri = params.uri as string
+    const uri = params.uri
+    if (typeof uri !== 'string' || !uri) {
+      return this.errorResponse(
+        request.id,
+        MCPErrorCode.INVALID_PARAMS,
+        'Resource URI must be a non-empty string'
+      )
+    }
     const resource = this.resources.get(uri)
 
     if (!resource) {
@@ -1174,7 +1223,14 @@ export class MCPAdapter {
     }
 
     const params = request.params || {}
-    const name = params.name as string
+    const name = params.name
+    if (typeof name !== 'string' || !name) {
+      return this.errorResponse(
+        request.id,
+        MCPErrorCode.INVALID_PARAMS,
+        'Prompt name must be a non-empty string'
+      )
+    }
     const args = (params.arguments || {}) as Record<string, unknown>
     const prompt = this.prompts.get(name)
 

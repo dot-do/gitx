@@ -33,7 +33,23 @@
  * ```
  */
 import { Author, TagObject, ObjectType } from '../types/objects';
-import { RefStorage, RefErrorCode } from './storage';
+import { RefErrorCode } from './storage';
+/**
+ * Simplified ref storage interface for TagManager.
+ *
+ * This interface is a subset of RefStorage that TagManager needs.
+ * It allows for simpler mocking in tests.
+ */
+export interface TagRefStorage {
+    getRef(name: string): Promise<string | null>;
+    setRef(name: string, sha: string): Promise<void>;
+    deleteRef(name: string): Promise<boolean>;
+    listRefs(prefix: string): Promise<Array<{
+        name: string;
+        sha: string;
+    }>>;
+}
+export { RefStorage } from './storage';
 /**
  * Tag type discriminator.
  *
@@ -362,6 +378,10 @@ export interface GPGSigner {
  * ```
  */
 export declare class TagManager {
+    private refStorage;
+    private objectStorage;
+    private gpgSigner?;
+    private pendingCreations;
     /**
      * Create a new TagManager.
      *
@@ -369,7 +389,7 @@ export declare class TagManager {
      * @param objectStorage - Storage for reading/writing tag objects
      * @param gpgSigner - Optional GPG signer for signed tags
      */
-    constructor(refStorage: RefStorage, objectStorage: TagObjectStorage, gpgSigner?: GPGSigner);
+    constructor(refStorage: TagRefStorage, objectStorage: TagObjectStorage, gpgSigner?: GPGSigner);
     /**
      * Create a new tag.
      *
@@ -407,7 +427,7 @@ export declare class TagManager {
      * })
      * ```
      */
-    createTag(_name: string, _target: string, _options?: CreateTagOptions): Promise<Tag>;
+    createTag(name: string, target: string, options?: CreateTagOptions): Promise<Tag>;
     /**
      * Delete a tag.
      *
@@ -428,7 +448,7 @@ export declare class TagManager {
      * await manager.deleteTag('maybe-exists', { force: true })
      * ```
      */
-    deleteTag(_name: string, _options?: DeleteTagOptions): Promise<boolean>;
+    deleteTag(name: string, options?: DeleteTagOptions): Promise<boolean>;
     /**
      * List all tags.
      *
@@ -460,7 +480,7 @@ export declare class TagManager {
      * })
      * ```
      */
-    listTags(_options?: ListTagsOptions): Promise<Tag[]>;
+    listTags(options?: ListTagsOptions): Promise<Tag[]>;
     /**
      * Get a tag by name.
      *
@@ -485,7 +505,7 @@ export declare class TagManager {
      * }
      * ```
      */
-    getTag(_name: string, _options?: GetTagOptions): Promise<Tag | null>;
+    getTag(name: string, options?: GetTagOptions): Promise<Tag | null>;
     /**
      * Check if a tag exists.
      *
@@ -502,7 +522,7 @@ export declare class TagManager {
      * }
      * ```
      */
-    tagExists(_name: string): Promise<boolean>;
+    tagExists(name: string): Promise<boolean>;
     /**
      * Get the target (commit SHA) that a tag points to.
      *
@@ -520,7 +540,7 @@ export declare class TagManager {
      * const commitSha = await manager.getTagTarget('v1.0.0')
      * ```
      */
-    getTagTarget(_name: string): Promise<string>;
+    getTagTarget(name: string): Promise<string>;
     /**
      * Verify a tag's GPG signature.
      *
@@ -543,7 +563,7 @@ export declare class TagManager {
      * }
      * ```
      */
-    verifyTag(_name: string): Promise<TagSignatureVerification>;
+    verifyTag(name: string): Promise<TagSignatureVerification>;
     /**
      * Check if a tag is annotated.
      *
@@ -561,7 +581,7 @@ export declare class TagManager {
      * }
      * ```
      */
-    isAnnotatedTag(_name: string): Promise<boolean>;
+    isAnnotatedTag(name: string): Promise<boolean>;
 }
 /**
  * Validate a tag name according to Git rules.
@@ -592,7 +612,7 @@ export declare class TagManager {
  * isValidTagName('')              // false (empty)
  * ```
  */
-export declare function isValidTagName(_name: string): boolean;
+export declare function isValidTagName(name: string): boolean;
 /**
  * Type guard for annotated tags.
  *
@@ -611,7 +631,7 @@ export declare function isValidTagName(_name: string): boolean;
  * }
  * ```
  */
-export declare function isAnnotatedTag(_tag: Tag): _tag is Tag & {
+export declare function isAnnotatedTag(tag: Tag): tag is Tag & {
     type: 'annotated';
     tagger: Author;
     message: string;
@@ -631,7 +651,7 @@ export declare function isAnnotatedTag(_tag: Tag): _tag is Tag & {
  * formatTagMessage('  Hello World  \r\n')  // 'Hello World\n'
  * ```
  */
-export declare function formatTagMessage(_message: string): string;
+export declare function formatTagMessage(message: string): string;
 /**
  * Parse a tag message from raw content.
  *
@@ -650,7 +670,7 @@ export declare function formatTagMessage(_message: string): string;
  * }
  * ```
  */
-export declare function parseTagMessage(_content: string): {
+export declare function parseTagMessage(content: string): {
     message: string;
     signature?: string;
 };
@@ -674,7 +694,7 @@ export declare function parseTagMessage(_content: string): {
  * })
  * ```
  */
-export declare function createTag(_manager: TagManager, _name: string, _target: string, _options?: CreateTagOptions): Promise<Tag>;
+export declare function createTag(manager: TagManager, name: string, target: string, options?: CreateTagOptions): Promise<Tag>;
 /**
  * Create an annotated tag with message.
  *
@@ -701,7 +721,7 @@ export declare function createTag(_manager: TagManager, _name: string, _target: 
  * )
  * ```
  */
-export declare function createAnnotatedTag(_manager: TagManager, _name: string, _target: string, _message: string, _tagger: Author, _options?: Omit<CreateTagOptions, 'annotated' | 'message' | 'tagger'>): Promise<Tag>;
+export declare function createAnnotatedTag(manager: TagManager, name: string, target: string, message: string, tagger: Author, options?: Omit<CreateTagOptions, 'annotated' | 'message' | 'tagger'>): Promise<Tag>;
 /**
  * Delete a tag.
  *
@@ -718,7 +738,7 @@ export declare function createAnnotatedTag(_manager: TagManager, _name: string, 
  * await deleteTag(manager, 'v0.9.0-beta')
  * ```
  */
-export declare function deleteTag(_manager: TagManager, _name: string, _options?: DeleteTagOptions): Promise<boolean>;
+export declare function deleteTag(manager: TagManager, name: string, options?: DeleteTagOptions): Promise<boolean>;
 /**
  * List all tags.
  *
@@ -734,7 +754,7 @@ export declare function deleteTag(_manager: TagManager, _name: string, _options?
  * const tags = await listTags(manager, { pattern: 'v1.*' })
  * ```
  */
-export declare function listTags(_manager: TagManager, _options?: ListTagsOptions): Promise<Tag[]>;
+export declare function listTags(manager: TagManager, options?: ListTagsOptions): Promise<Tag[]>;
 /**
  * Get a tag by name.
  *
@@ -751,7 +771,7 @@ export declare function listTags(_manager: TagManager, _options?: ListTagsOption
  * const tag = await getTag(manager, 'v1.0.0', { resolve: true })
  * ```
  */
-export declare function getTag(_manager: TagManager, _name: string, _options?: GetTagOptions): Promise<Tag | null>;
+export declare function getTag(manager: TagManager, name: string, options?: GetTagOptions): Promise<Tag | null>;
 /**
  * Check if a tag is annotated.
  *
@@ -769,7 +789,7 @@ export declare function getTag(_manager: TagManager, _name: string, _options?: G
  * }
  * ```
  */
-export declare function checkIsAnnotatedTag(_manager: TagManager, _name: string): Promise<boolean>;
+export declare function checkIsAnnotatedTag(manager: TagManager, name: string): Promise<boolean>;
 /**
  * Verify a tag's signature.
  *
@@ -785,7 +805,7 @@ export declare function checkIsAnnotatedTag(_manager: TagManager, _name: string)
  * const result = await verifyTagSignature(manager, 'v1.0.0')
  * ```
  */
-export declare function verifyTagSignature(_manager: TagManager, _name: string): Promise<TagSignatureVerification>;
+export declare function verifyTagSignature(manager: TagManager, name: string): Promise<TagSignatureVerification>;
 /**
  * Get the target commit SHA for a tag.
  *
@@ -801,7 +821,7 @@ export declare function verifyTagSignature(_manager: TagManager, _name: string):
  * const sha = await getTagTarget(manager, 'v1.0.0')
  * ```
  */
-export declare function getTagTarget(_manager: TagManager, _name: string): Promise<string>;
+export declare function getTagTarget(manager: TagManager, name: string): Promise<string>;
 /**
  * Sort tags by semantic version.
  *
@@ -819,7 +839,7 @@ export declare function getTagTarget(_manager: TagManager, _name: string): Promi
  * // ['v2.0.0', 'v1.10.0', 'v1.9.0', 'v1.0.0', ...]
  * ```
  */
-export declare function sortTagsByVersion(_tags: Tag[], _direction?: 'asc' | 'desc'): Tag[];
+export declare function sortTagsByVersion(tags: Tag[], direction?: 'asc' | 'desc'): Tag[];
 /**
  * Filter tags by glob pattern.
  *
@@ -836,5 +856,5 @@ export declare function sortTagsByVersion(_tags: Tag[], _direction?: 'asc' | 'de
  * const v1Tags = filterTagsByPattern(tags, 'v1.*')
  * ```
  */
-export declare function filterTagsByPattern(_tags: Tag[], _pattern: string): Tag[];
+export declare function filterTagsByPattern(tags: Tag[], pattern: string): Tag[];
 //# sourceMappingURL=tag.d.ts.map

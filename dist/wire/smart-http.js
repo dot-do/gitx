@@ -481,6 +481,8 @@ export function parseUploadPackRequest(body) {
     let capabilities = [];
     let done = false;
     let firstWant = true;
+    let filter;
+    let depth;
     for (const packet of packets) {
         if (packet.type === 'flush' || packet.type === 'delim') {
             continue;
@@ -507,12 +509,20 @@ export function parseUploadPackRequest(body) {
             const sha = line.slice(5).trim();
             haves.push(sha);
         }
-        else if (line.startsWith('deepen ') || line.startsWith('deepen-since ') || line.startsWith('filter ')) {
-            // Handle shallow/filter commands - just skip them for now
+        else if (line.startsWith('filter ')) {
+            // Parse filter specification for partial clone
+            filter = line.slice(7).trim();
+        }
+        else if (line.startsWith('deepen ')) {
+            // Parse depth for shallow clone
+            depth = parseInt(line.slice(7).trim(), 10);
+        }
+        else if (line.startsWith('deepen-since ') || line.startsWith('deepen-not ')) {
+            // Other shallow commands - skip for now
             continue;
         }
     }
-    return { wants, haves, capabilities, done };
+    return { wants, haves, capabilities, done, filter, depth };
 }
 /**
  * Parse receive-pack request body.

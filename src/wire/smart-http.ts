@@ -886,6 +886,8 @@ export function parseUploadPackRequest(body: Uint8Array): {
   haves: string[]
   capabilities: string[]
   done: boolean
+  filter?: string
+  depth?: number
 } {
   const text = decoder.decode(body)
 
@@ -907,6 +909,8 @@ export function parseUploadPackRequest(body: Uint8Array): {
   let capabilities: string[] = []
   let done = false
   let firstWant = true
+  let filter: string | undefined
+  let depth: number | undefined
 
   for (const packet of packets) {
     if (packet.type === 'flush' || packet.type === 'delim') {
@@ -935,13 +939,19 @@ export function parseUploadPackRequest(body: Uint8Array): {
     } else if (line.startsWith('have ')) {
       const sha = line.slice(5).trim()
       haves.push(sha)
-    } else if (line.startsWith('deepen ') || line.startsWith('deepen-since ') || line.startsWith('filter ')) {
-      // Handle shallow/filter commands - just skip them for now
+    } else if (line.startsWith('filter ')) {
+      // Parse filter specification for partial clone
+      filter = line.slice(7).trim()
+    } else if (line.startsWith('deepen ')) {
+      // Parse depth for shallow clone
+      depth = parseInt(line.slice(7).trim(), 10)
+    } else if (line.startsWith('deepen-since ') || line.startsWith('deepen-not ')) {
+      // Other shallow commands - skip for now
       continue
     }
   }
 
-  return { wants, haves, capabilities, done }
+  return { wants, haves, capabilities, done, filter, depth }
 }
 
 /**

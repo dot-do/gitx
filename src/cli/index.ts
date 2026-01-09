@@ -27,6 +27,8 @@
 import cac from 'cac'
 import { existsSync } from 'fs'
 import { resolve } from 'path'
+import { checkoutCommand } from './commands/checkout'
+import { pushCommand } from './commands/push'
 
 // ============================================================================
 // Types
@@ -179,7 +181,7 @@ type CommandHandler = (ctx: CommandContext) => void | Promise<void>
 // ============================================================================
 
 /** Available subcommands for the CLI */
-const SUBCOMMANDS = ['status', 'diff', 'log', 'blame', 'commit', 'branch', 'review', 'web'] as const
+const SUBCOMMANDS = ['status', 'diff', 'difftool', 'log', 'blame', 'commit', 'branch', 'checkout', 'merge', 'reset', 'fetch', 'push', 'add', 'stash', 'pack-refs', 'reflog', 'worktree', 'submodule', 'sparse-checkout', 'review', 'web', 'init'] as const
 
 /** Current CLI version */
 const VERSION = '0.0.1'
@@ -226,6 +228,9 @@ export class CLI {
   /** Function for error output */
   private stderr: (msg: string) => void
 
+  /** Default working directory */
+  private defaultCwd: string
+
   /**
    * Creates a new CLI instance.
    *
@@ -235,15 +240,17 @@ export class CLI {
    * @param options - Configuration options
    * @param options.name - CLI name (default: 'gitx')
    * @param options.version - CLI version (default: '0.0.1')
+   * @param options.cwd - Default working directory (default: process.cwd())
    * @param options.stdout - Standard output function (default: console.log)
    * @param options.stderr - Error output function (default: console.error)
    *
    * @example
    * const cli = new CLI({ name: 'my-tool', version: '2.0.0' })
    */
-  constructor(options: { name?: string; version?: string; stdout?: (msg: string) => void; stderr?: (msg: string) => void } = {}) {
+  constructor(options: { name?: string; version?: string; cwd?: string; stdout?: (msg: string) => void; stderr?: (msg: string) => void } = {}) {
     this.name = options.name ?? NAME
     this.version = options.version ?? VERSION
+    this.defaultCwd = options.cwd ?? process.cwd()
     this.stdout = options.stdout ?? console.log
     this.stderr = options.stderr ?? console.error
   }
@@ -318,13 +325,18 @@ export class CLI {
     }
 
     // Check for unknown flags (flags starting with -- that aren't recognized)
+    // Only check if command does not have a registered handler (handlers manage their own flags)
     const knownFlags = ['cwd', 'C', 'help', 'h', 'version', 'v', 'short', 'branch', 'staged',
       'cached', 'n', 'oneline', 'graph', 'all', 'format', 'L', 'm', 'amend', 'a', 'd', 'D', 'list',
-      'interactive', 'port', 'open', 'verbose', 'vv']
-    for (const key of Object.keys(parsed.options)) {
-      if (!knownFlags.includes(key) && key !== '--') {
-        this.stderr(`Unknown option: --${key}\nRun 'gitx --help' for available commands.`)
-        return { exitCode: 1, error: new Error(`Unknown option: --${key}`) }
+      'interactive', 'port', 'open', 'verbose', 'vv',
+      // Remote command flags
+      'push', 'add', 't', 'track', 'mirror', 'fetch', 'prune', 'dry-run', 'dryRun', 'delete']
+    if (!parsed.command || !this.handlers.has(parsed.command)) {
+      for (const key of Object.keys(parsed.options)) {
+        if (!knownFlags.includes(key) && key !== '--') {
+          this.stderr(`Unknown option: --${key}\nRun 'gitx --help' for available commands.`)
+          return { exitCode: 1, error: new Error(`Unknown option: --${key}`) }
+        }
       }
     }
 
@@ -346,12 +358,17 @@ export class CLI {
       return { exitCode: 1, command: parsed.command, error: new Error(`Unknown command: ${parsed.command}`) }
     }
 
+    // Determine the working directory:
+    // If user specified --cwd or -C, use parsed.cwd
+    // Otherwise use the default cwd from CLI constructor
+    const effectiveCwd = (parsed.options.cwd || parsed.options.C) ? parsed.cwd : this.defaultCwd
+
     // Execute command handler if registered
     const handler = this.handlers.get(parsed.command)
     if (handler) {
       try {
         await handler({
-          cwd: parsed.cwd,
+          cwd: effectiveCwd,
           args: parsed.args,
           options: parsed.options,
           rawArgs: parsed.rawArgs,
@@ -398,6 +415,13 @@ Commands:
   blame     Show what revision and author last modified each line
   commit    Record changes to the repository
   branch    List, create, or delete branches
+  checkout  Switch branches or restore working tree files
+  merge     Join two or more development histories together
+  reset     Reset current HEAD to the specified state
+  add       Add file contents to the index
+  stash     Stash changes in a dirty working directory
+  fetch     Download objects and refs from another repository
+  push      Update remote refs along with associated objects
   review    Review pull requests
   web       Start the web interface
 
@@ -424,6 +448,11 @@ Options:
       blame: 'Show what revision and author last modified each line',
       commit: 'Record changes to the repository',
       branch: 'List, create, or delete branches',
+      checkout: 'Switch branches or restore working tree files',
+      merge: 'Join two or more development histories together',
+      reset: 'Reset current HEAD to the specified state',
+      add: 'Add file contents to the index',
+      stash: 'Stash changes in a dirty working directory',
       review: 'Review pull requests',
       web: 'Start the web interface'
     }
@@ -629,6 +658,24 @@ export function parseArgs(args: string[]): ParsedArgs {
   cli.option('--port <port>', 'Port number')
   cli.option('--open', 'Open in browser')
 
+  // Init command options
+  cli.option('--bare', 'Create a bare repository')
+  cli.option('-b, --initial-branch <name>', 'Override the name of the initial branch')
+  cli.option('--template <dir>', 'Directory from which templates will be used')
+  cli.option('--shared [perm]', 'Specify that the git repository is to be shared')
+  cli.option('--separate-git-dir <dir>', 'Separate git directory from working tree')
+  cli.option('--object-format <format>', 'Specify the hash algorithm (sha1 or sha256)')
+  cli.option('-q, --quiet', 'Only print error and warning messages')
+
+  // Push command options
+  cli.option('-u, --set-upstream', 'Set upstream tracking for the current branch')
+  cli.option('--force-with-lease', 'Force push with safety check')
+  cli.option('--no-verify', 'Skip pre-push hooks')
+  cli.option('-f, --force', 'Force push')
+  cli.option('--delete', 'Delete remote branch')
+  cli.option('--dry-run', 'Do a dry run without actually pushing')
+  cli.option('--tags', 'Push all tags')
+
   // Parse arguments
   const parsed = cli.parse(['node', 'gitx', ...args], { run: false })
 
@@ -671,12 +718,37 @@ export function parseArgs(args: string[]): ParsedArgs {
   const options = { ...parsed.options }
   delete options['--']
 
-  // Convert numeric options
+  // Convert numeric options, preserving string if not a valid number
   if (options.n !== undefined && typeof options.n === 'string') {
-    options.n = parseInt(options.n, 10)
+    const parsed = parseInt(options.n, 10)
+    if (!isNaN(parsed)) {
+      options.n = parsed
+    }
+    // If NaN, keep the original string value for commands that use -n differently
   }
   if (options.port !== undefined && typeof options.port === 'string') {
     options.port = parseInt(options.port, 10)
+  }
+
+  // Fix cac quirk: boolean flags that should not capture positional args as their value.
+  // When cac sees --force origin, it interprets 'origin' as the value for --force.
+  // We fix this by moving captured strings back to args and setting the flag to true.
+  const booleanFlags = ['ffOnly', 'noFf', 'ff', 'squash', 'abort', 'continue', 'dryRun', 'refresh',
+    'forceWithLease', 'noVerify', 'force', 'f', 'u', 'setUpstream', 'delete', 'd', 'all', 'tags', 'prune',
+    'detach', 'merge', 'quiet', 'q']
+  for (const flag of booleanFlags) {
+    if (options[flag] && typeof options[flag] === 'string') {
+      // The value was incorrectly captured - move it to args
+      commandArgs.push(options[flag] as string)
+      options[flag] = true
+    }
+  }
+
+  // Fix cac quirk: --no-X flags are parsed as X: false instead of noX: true
+  // Convert verify: false to noVerify: true for consistency
+  if (options.verify === false) {
+    options.noVerify = true
+    delete options.verify
   }
 
   return {
@@ -716,6 +788,10 @@ export async function runCLI(args: string[], options: CLIOptions = {}): Promise<
     stdout: options.stdout,
     stderr: options.stderr
   })
+
+  // Register built-in command handlers
+  cli.registerCommand('checkout', checkoutCommand)
+  cli.registerCommand('push', pushCommand)
 
   return cli.run(args)
 }

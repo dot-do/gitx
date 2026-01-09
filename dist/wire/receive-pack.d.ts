@@ -277,6 +277,12 @@ export interface ReceivePackSession {
  * receive-pack operations. Implementations typically wrap a Git
  * object database or similar storage.
  *
+ * This interface is also exported as `ReceivePackObjectStore` from
+ * `types/interfaces.ts` for consistency with the consolidated
+ * interface definitions.
+ *
+ * @see ReceivePackObjectStore in types/interfaces.ts
+ *
  * @example
  * ```typescript
  * class MyObjectStore implements ObjectStore {

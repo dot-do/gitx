@@ -47,7 +47,11 @@
  * Provides methods for reading and writing git refs,
  * including HEAD and symbolic refs.
  *
+ * This interface is also exported from `types/interfaces.ts` for
+ * consistency with the consolidated interface definitions.
+ *
  * @interface RefStore
+ * @see RefStore in types/interfaces.ts
  */
 export interface RefStore {
   /**

@@ -394,7 +394,7 @@ export async function getBlame(adapter, filePath, options = {}) {
         content
     }));
     // Track rename history
-    let currentPath = filePath;
+    const currentPath = filePath;
     let originalPathFound;
     // Walk through commit history to attribute lines
     const commitQueue = [];

@@ -337,7 +337,7 @@ export async function blame(storage, path, commit, options) {
         throw new Error(`Cannot blame binary file: ${path}`);
     }
     const contentStr = decoder.decode(fileContent);
-    let lines = splitLines(contentStr);
+    const lines = splitLines(contentStr);
     // Handle empty file
     if (lines.length === 0) {
         return {
@@ -369,7 +369,7 @@ export async function blame(storage, path, commit, options) {
     // Track which lines still need attribution
     const lineNeedsAttribution = new Array(lines.length).fill(true);
     // Track the current path (for rename following)
-    let currentPath = path;
+    const currentPath = path;
     // Track commits for the result
     const commitsMap = new Map();
     // Add current commit info
@@ -382,8 +382,8 @@ export async function blame(storage, path, commit, options) {
         boundary: commitObj.parents.length === 0
     });
     // Walk through commit history
-    let currentCommit = commit;
-    let currentLines = lines;
+    const currentCommit = commit;
+    const currentLines = lines;
     let commitCount = 0;
     const maxCommits = opts.maxCommits ?? Infinity;
     // Handle the followRenames option

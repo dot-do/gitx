@@ -71,7 +71,7 @@ export async function getLog(adapter, options = {}) {
         return { entries: [], hasMore: false };
     }
     // Get starting refs
-    let startShas = [];
+    const startShas = [];
     if (all) {
         // Get all refs
         const branches = await adapter.listBranches();

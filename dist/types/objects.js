@@ -823,9 +823,6 @@ export function parseTag(data) {
             tagger = parseAuthorLine(line);
         }
     }
-    if (!tagger) {
-        throw new Error('Invalid tag: missing tagger');
-    }
     const message = lines.slice(messageStartIndex).join('\n');
     return {
         type: 'tag',
@@ -833,7 +830,7 @@ export function parseTag(data) {
         object,
         objectType,
         name,
-        tagger,
+        tagger: tagger ?? undefined,
         message
     };
 }

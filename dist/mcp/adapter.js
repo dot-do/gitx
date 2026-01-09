@@ -195,6 +195,8 @@ export class MCPAdapter {
     resources = new Map();
     /** @internal */
     prompts = new Map();
+    /** @internal Repository context for dependency injection */
+    repositoryContext = null;
     /**
      * Create a new MCP adapter instance.
      *
@@ -213,6 +215,34 @@ export class MCPAdapter {
             version: config?.version || '1.0.0',
             capabilities: config?.capabilities || ['tools'],
         };
+    }
+    /**
+     * Set the repository context for tool operations.
+     *
+     * @description
+     * Sets the repository context that will be passed to tool handlers
+     * via dependency injection. This enables thread-safe tool execution
+     * without relying on global state.
+     *
+     * @param ctx - The repository context to use, or null to clear it
+     *
+     * @example
+     * adapter.setRepositoryContext({
+     *   objectStore: myObjectStore,
+     *   refStore: myRefStore,
+     *   index: myIndex
+     * })
+     */
+    setRepositoryContext(ctx) {
+        this.repositoryContext = ctx;
+    }
+    /**
+     * Get the current repository context.
+     *
+     * @returns The current repository context, or null if not set
+     */
+    getRepositoryContext() {
+        return this.repositoryContext;
     }
     /**
      * Get the server configuration.
@@ -607,20 +637,20 @@ export class MCPAdapter {
      */
     handleInitialize(request) {
         const params = request.params || {};
-        const protocolVersion = params.protocolVersion || '2024-11-05';
+        const protocolVersion = params['protocolVersion'] || '2024-11-05';
         const capabilities = {};
         if (this.hasCapability('tools')) {
-            capabilities.tools = {};
+            capabilities['tools'] = {};
         }
         if (this.hasCapability('resources')) {
-            capabilities.resources = {};
+            capabilities['resources'] = {};
         }
         if (this.hasCapability('prompts')) {
-            capabilities.prompts = {};
+            capabilities['prompts'] = {};
         }
         return {
             jsonrpc: '2.0',
-            id: request.id,
+            id: request.id ?? null,
             result: {
                 protocolVersion,
                 serverInfo: {
@@ -661,6 +691,9 @@ export class MCPAdapter {
         }
         const params = request.params || {};
         const toolName = params.name;
+        if (typeof toolName !== 'string' || !toolName) {
+            return this.errorResponse(request.id, MCPErrorCode.INVALID_PARAMS, 'Tool name must be a non-empty string');
+        }
         const toolArgs = (params.arguments || {});
         const tool = this.tools.get(toolName);
         if (!tool) {
@@ -672,9 +705,12 @@ export class MCPAdapter {
         if (!validation.valid) {
             return this.errorResponse(request.id, MCPErrorCode.INVALID_PARAMS, validation.errors.join('; '));
         }
-        // Execute tool
+        // Execute tool with dependency-injected context
         try {
-            const result = await tool.handler(toolArgs);
+            const toolContext = {
+                repository: this.repositoryContext
+            };
+            const result = await tool.handler(toolArgs, toolContext);
             return {
                 jsonrpc: '2.0',
                 id: request.id,
@@ -775,6 +811,9 @@ export class MCPAdapter {
         }
         const params = request.params || {};
         const uri = params.uri;
+        if (typeof uri !== 'string' || !uri) {
+            return this.errorResponse(request.id, MCPErrorCode.INVALID_PARAMS, 'Resource URI must be a non-empty string');
+        }
         const resource = this.resources.get(uri);
         if (!resource) {
             return this.errorResponse(request.id, MCPErrorCode.RESOURCE_NOT_FOUND, `Resource not found: ${uri}`);
@@ -831,6 +870,9 @@ export class MCPAdapter {
         }
         const params = request.params || {};
         const name = params.name;
+        if (typeof name !== 'string' || !name) {
+            return this.errorResponse(request.id, MCPErrorCode.INVALID_PARAMS, 'Prompt name must be a non-empty string');
+        }
         const args = (params.arguments || {});
         const prompt = this.prompts.get(name);
         if (!prompt) {

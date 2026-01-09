@@ -136,6 +136,18 @@ export interface DiffOptions {
     nameOnly?: boolean;
     /** Show only file status, not diff content */
     nameStatus?: boolean;
+    /** Similarity algorithm to use for rename/copy detection */
+    similarityAlgorithm?: 'hash' | 'line' | 'chunk' | 'auto';
+    /** Ignore whitespace when computing similarity */
+    ignoreWhitespace?: boolean;
+    /** Find renames limited to specific paths */
+    findRenamesFrom?: string[];
+    /** Find copies from specific source paths */
+    findCopiesFrom?: string[];
+    /** Break complete renames into separate delete/add (for -B flag) */
+    breakRewrites?: boolean;
+    /** Threshold for breaking rewrites (0-100, default: 60) */
+    breakRewriteThreshold?: number;
 }
 /**
  * Result of a tree diff operation
@@ -182,16 +194,44 @@ export interface IndexEntry {
  */
 export declare function isBinaryContent(content: Uint8Array): boolean;
 /**
+ * Options for similarity calculation
+ */
+export interface SimilarityComputeOptions {
+    /** Algorithm to use: 'hash', 'line', 'chunk', or 'auto' */
+    algorithm?: 'hash' | 'line' | 'chunk' | 'auto';
+    /** Ignore whitespace differences */
+    ignoreWhitespace?: boolean;
+    /** Maximum content size to analyze */
+    maxContentSize?: number;
+}
+/**
  * Calculate similarity between two blobs for rename/copy detection
  *
- * Uses a simple heuristic based on shared content.
+ * Uses configurable algorithms for accurate content-based similarity detection.
+ * Supports multiple algorithms:
+ * - 'hash': Fast hash-based fingerprinting (best for large files)
+ * - 'line': Line-by-line LCS comparison (most accurate for code)
+ * - 'chunk': Content-defined chunking (good balance)
+ * - 'auto': Automatically selects based on content size
  *
  * @param store - Object store for retrieving blob contents
  * @param oldSha - SHA of the old blob
  * @param newSha - SHA of the new blob
+ * @param options - Similarity computation options
  * @returns Promise resolving to similarity percentage (0-100)
+ *
+ * @example
+ * // Basic usage
+ * const similarity = await calculateSimilarity(store, oldSha, newSha)
+ *
+ * @example
+ * // With specific algorithm
+ * const similarity = await calculateSimilarity(store, oldSha, newSha, {
+ *   algorithm: 'line',
+ *   ignoreWhitespace: true
+ * })
  */
-export declare function calculateSimilarity(store: ObjectStore, oldSha: string, newSha: string): Promise<number>;
+export declare function calculateSimilarity(store: ObjectStore, oldSha: string, newSha: string, options?: SimilarityComputeOptions): Promise<number>;
 /**
  * Parse a file mode string and determine its type
  *
@@ -247,25 +287,59 @@ export declare function diffTrees(store: ObjectStore, oldTreeSha: string | null,
  * Detect renames in a set of diff entries
  *
  * This function takes a list of added and deleted files and attempts to
- * match them based on content similarity to detect renames.
+ * match them based on content similarity to detect renames. Supports
+ * multiple similarity algorithms and can detect renames across directory moves.
  *
  * @param store - Object store for retrieving blob contents
  * @param entries - Initial diff entries (before rename detection)
- * @param options - Diff options (particularly similarityThreshold)
+ * @param options - Diff options including:
+ *   - similarityThreshold: Minimum similarity percentage (0-100, default: 50)
+ *   - similarityAlgorithm: Algorithm to use ('hash', 'line', 'chunk', 'auto')
+ *   - ignoreWhitespace: Ignore whitespace when computing similarity
+ *   - findRenamesFrom: Limit rename sources to specific paths
+ *   - breakRewrites: Break complete rewrites into delete/add pairs
+ *   - breakRewriteThreshold: Threshold for breaking rewrites (default: 60)
  * @returns Promise resolving to entries with renames detected
+ *
+ * @example
+ * // Basic rename detection
+ * const result = await detectRenames(store, entries, { similarityThreshold: 50 })
+ *
+ * @example
+ * // With specific algorithm and whitespace handling
+ * const result = await detectRenames(store, entries, {
+ *   similarityThreshold: 75,
+ *   similarityAlgorithm: 'line',
+ *   ignoreWhitespace: true
+ * })
  */
 export declare function detectRenames(store: ObjectStore, entries: DiffEntry[], options?: DiffOptions): Promise<DiffEntry[]>;
 /**
  * Detect copies in a set of diff entries
  *
  * This function takes a list of diff entries and attempts to detect
- * if any added files are copies of existing files.
+ * if any added files are copies of existing files. Supports multiple
+ * similarity algorithms and can filter by source paths.
  *
  * @param store - Object store for retrieving blob contents
  * @param entries - Initial diff entries
  * @param existingPaths - Map of existing paths to their SHAs
- * @param options - Diff options
+ * @param options - Diff options including:
+ *   - similarityThreshold: Minimum similarity percentage (0-100, default: 50)
+ *   - similarityAlgorithm: Algorithm to use ('hash', 'line', 'chunk', 'auto')
+ *   - ignoreWhitespace: Ignore whitespace when computing similarity
+ *   - findCopiesFrom: Limit copy sources to specific paths
  * @returns Promise resolving to entries with copies detected
+ *
+ * @example
+ * // Basic copy detection
+ * const result = await detectCopies(store, entries, existingPaths)
+ *
+ * @example
+ * // With specific source paths
+ * const result = await detectCopies(store, entries, existingPaths, {
+ *   findCopiesFrom: ['src/templates/*']
+ * })
  */
 export declare function detectCopies(store: ObjectStore, entries: DiffEntry[], existingPaths: Map<string, string>, options?: DiffOptions): Promise<DiffEntry[]>;
 /**

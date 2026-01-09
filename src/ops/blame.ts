@@ -711,7 +711,7 @@ export async function blame(
   }
 
   const contentStr = decoder.decode(fileContent)
-  let lines = splitLines(contentStr)
+  const lines = splitLines(contentStr)
 
   // Handle empty file
   if (lines.length === 0) {
@@ -748,7 +748,7 @@ export async function blame(
   const lineNeedsAttribution = new Array(lines.length).fill(true)
 
   // Track the current path (for rename following)
-  let currentPath = path
+  const currentPath = path
 
   // Track commits for the result
   const commitsMap = new Map<string, BlameCommitInfo>()
@@ -764,8 +764,8 @@ export async function blame(
   })
 
   // Walk through commit history
-  let currentCommit = commit
-  let currentLines = lines
+  const currentCommit = commit
+  const currentLines = lines
   let commitCount = 0
   const maxCommits = opts.maxCommits ?? Infinity
 

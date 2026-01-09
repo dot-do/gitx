@@ -125,9 +125,9 @@ export interface CommitRange {
     /** Head commit SHA */
     headCommit: string;
     /** Base branch name (if applicable) */
-    baseBranch?: string;
+    baseBranch?: string | undefined;
     /** Head branch name (if applicable) */
-    headBranch?: string;
+    headBranch?: string | undefined;
     /** Number of commits in range */
     commitCount: number;
 }
@@ -186,7 +186,7 @@ export interface KeyboardShortcut {
  * // gitx review --split main feature/auth
  * // gitx review --interactive
  */
-export declare function reviewCommand(_ctx: CommandContext): Promise<void>;
+export declare function reviewCommand(ctx: CommandContext): Promise<void>;
 /**
  * Get review diff between two branches.
  *

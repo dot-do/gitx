@@ -20,13 +20,17 @@
     "README.md"
   ],
   "scripts": {
+    "prepare": "husky",
     "build": "tsc",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "lint": "eslint src test --ext .ts",
+    "lint": "eslint src test",
+    "lint:fix": "eslint src test --fix",
+    "format": "prettier --write src test",
+    "format:check": "prettier --check src test",
     "typecheck": "tsc --noEmit"
   },
   "keywords": [
@@ -52,19 +56,35 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20241218.0",
+    "@eslint/js": "^9.39.2",
     "@types/node": "^22.10.2",
     "@types/pako": "^2.0.4",
+    "@types/react": "^19.2.7",
+    "@typescript-eslint/eslint-plugin": "^8.52.0",
+    "@typescript-eslint/parser": "^8.52.0",
     "cac": "^6.7.14",
+    "eslint": "^9.39.2",
+    "eslint-config-prettier": "^10.1.8",
+    "husky": "^9.1.7",
+    "lint-staged": "^16.2.7",
+    "prettier": "^3.7.4",
     "shiki": "^1.24.0",
     "typescript": "^5.7.2",
+    "typescript-eslint": "^8.52.0",
     "vitest": "^2.1.8",
     "wrangler": "^3.99.0"
   },
   "dependencies": {
     "@opentui/core": "^0.1.0",
     "@opentui/react": "^0.1.0",
-    "miniflare": "^3.20241106.0",
+    "miniflare": "^4.20251217.0",
     "pako": "^2.1.0",
     "react": "^18.2.0"
+  },
+  "lint-staged": {
+    "*.{ts,tsx}": [
+      "eslint --fix",
+      "prettier --write"
+    ]
   }
 }

@@ -2,6 +2,8 @@
  * @fileoverview Object Store Proxy for Sandbox Execution
  *
  * Provides controlled access to the git object store within sandboxed code.
+ *
+ * @see SandboxObjectStore in types/interfaces.ts for the consolidated interface
  */
 export class ObjectStoreProxy {
     objectStore;

@@ -367,10 +367,34 @@ describe('git_show MCP tool', () => {
     })
 
     it('should handle binary file content appropriately', async () => {
-      // Mock binary file
+      // Mock binary file - need to update both tree and blob
+      mockContext.objectStore.getTree = async (sha: string) => {
+        if (sha === testTreeSha) {
+          return {
+            entries: [
+              {
+                mode: '100644',
+                name: 'README.md',
+                sha: testBlobSha,
+                type: 'blob',
+              },
+              {
+                mode: '100644',
+                name: 'image.jpg',
+                sha: 'binarysha',
+                type: 'blob',
+              },
+            ],
+          }
+        }
+        return null
+      }
       mockContext.objectStore.getBlob = async (sha: string) => {
         if (sha === 'binarysha') {
           return new Uint8Array([0xff, 0xd8, 0xff, 0xe0]) // JPEG header
+        }
+        if (sha === testBlobSha) {
+          return new TextEncoder().encode('Hello, World!')
         }
         return null
       }
@@ -630,9 +654,34 @@ describe('git_show MCP tool', () => {
     })
 
     it('should handle empty file content', async () => {
+      // Update tree to include empty.txt and blob to return empty for it
+      mockContext.objectStore.getTree = async (sha: string) => {
+        if (sha === testTreeSha) {
+          return {
+            entries: [
+              {
+                mode: '100644',
+                name: 'README.md',
+                sha: testBlobSha,
+                type: 'blob',
+              },
+              {
+                mode: '100644',
+                name: 'empty.txt',
+                sha: 'emptysha',
+                type: 'blob',
+              },
+            ],
+          }
+        }
+        return null
+      }
       mockContext.objectStore.getBlob = async (sha: string) => {
-        if (sha === testBlobSha) {
+        if (sha === 'emptysha') {
           return new Uint8Array([])
+        }
+        if (sha === testBlobSha) {
+          return new TextEncoder().encode('Hello, World!')
         }
         return null
       }

@@ -284,6 +284,17 @@ async function updateRef(cwd: string, sha: string): Promise<void> {
 export async function commitCommand(ctx: CommandContext): Promise<void> {
   const { cwd, options, stdout, stderr } = ctx
 
+  // Handle --help
+  if (options.help) {
+    stdout('Usage: gitx commit [options]')
+    stdout('')
+    stdout('Options:')
+    stdout('  -m <message>  Commit message')
+    stdout('  --amend       Amend the previous commit')
+    stdout('  -a            Stage all modified tracked files')
+    return
+  }
+
   // Check for message option
   const message = options.m as string | undefined
   const amend = options.amend as boolean | undefined

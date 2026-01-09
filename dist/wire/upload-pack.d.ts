@@ -155,6 +155,8 @@ export interface UploadPackSession {
     negotiationComplete: boolean;
     /** Whether this is a stateless request (HTTP protocol) */
     stateless: boolean;
+    /** Filter specification for partial clone */
+    filterSpec?: string;
 }
 /**
  * Result of want/have negotiation.
@@ -225,6 +227,8 @@ export interface PackfileOptions {
     maxDeltaDepth?: number;
     /** Window size for delta compression algorithm */
     deltaWindowSize?: number;
+    /** Filter specification for partial clone (e.g., 'blob:none', 'blob:limit=1m') */
+    filterSpec?: string;
 }
 /**
  * Result of packfile generation.
@@ -240,6 +244,10 @@ export interface PackfileResult {
     objectCount: number;
     /** List of object SHAs included in the pack */
     includedObjects: string[];
+    /** Number of objects filtered out (for partial clone) */
+    filteredCount?: number;
+    /** List of object SHAs that were filtered out */
+    filteredObjects?: string[];
 }
 /**
  * Object storage interface for retrieving git objects.
@@ -248,6 +256,12 @@ export interface PackfileResult {
  * Defines the methods required from an object store to support
  * upload-pack operations. Implementations typically wrap a Git
  * object database or similar storage.
+ *
+ * This interface is also exported as `UploadPackObjectStore` from
+ * `types/interfaces.ts` for consistency with the consolidated
+ * interface definitions.
+ *
+ * @see UploadPackObjectStore in types/interfaces.ts
  *
  * @example
  * ```typescript

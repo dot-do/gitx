@@ -459,7 +459,7 @@ export async function findMergeBase(provider, commits) {
         return [commits[0]];
     }
     // Find common ancestor of first two commits
-    let result = await findCommonAncestor(provider, commits[0], commits[1], true);
+    const result = await findCommonAncestor(provider, commits[0], commits[1], true);
     if (result === null) {
         return [];
     }

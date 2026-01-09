@@ -88,6 +88,29 @@ export const PACK_INDEX_VERSION = 2
 export const LARGE_OFFSET_THRESHOLD = 0x80000000
 
 /**
+ * Test helper object info structure attached to pack data.
+ * This interface is used internally by test helpers to provide
+ * object metadata alongside pack data for index generation.
+ *
+ * @internal
+ */
+interface PackObjectTestInfo {
+  id: string
+  offset: number
+  compressedData: Uint8Array
+}
+
+/**
+ * Extended pack data type that may have test helper info attached.
+ * This is a union type for internal use in createPackIndex.
+ *
+ * @internal
+ */
+interface PackDataWithTestInfo extends Uint8Array {
+  __objectInfo?: PackObjectTestInfo[]
+}
+
+/**
  * Represents a single entry in the pack index.
  *
  * @description Each entry contains the information needed to locate and verify
@@ -476,11 +499,9 @@ export function createPackIndex(
     entries = providedEntries
   } else {
     // Extract object info from packfile if available (attached by test helpers)
-    const objectInfo = (packData as any)?.__objectInfo as Array<{
-      id: string
-      offset: number
-      compressedData: Uint8Array
-    }> | undefined
+    // Uses type assertion because __objectInfo is a test-only property
+    const packDataWithInfo = packData as PackDataWithTestInfo | undefined
+    const objectInfo = packDataWithInfo?.__objectInfo
 
     // Build entries from object info or empty if none
     entries = []

@@ -49,6 +49,7 @@
  *
  * @module ops/tree-diff
  */
+import { computeSimilarity, SimilarityAlgorithm } from '../core/similarity';
 /**
  * Status of a file in a diff.
  *
@@ -111,14 +112,31 @@ export function isBinaryContent(content) {
 /**
  * Calculate similarity between two blobs for rename/copy detection
  *
- * Uses a simple heuristic based on shared content.
+ * Uses configurable algorithms for accurate content-based similarity detection.
+ * Supports multiple algorithms:
+ * - 'hash': Fast hash-based fingerprinting (best for large files)
+ * - 'line': Line-by-line LCS comparison (most accurate for code)
+ * - 'chunk': Content-defined chunking (good balance)
+ * - 'auto': Automatically selects based on content size
  *
  * @param store - Object store for retrieving blob contents
  * @param oldSha - SHA of the old blob
  * @param newSha - SHA of the new blob
+ * @param options - Similarity computation options
  * @returns Promise resolving to similarity percentage (0-100)
+ *
+ * @example
+ * // Basic usage
+ * const similarity = await calculateSimilarity(store, oldSha, newSha)
+ *
+ * @example
+ * // With specific algorithm
+ * const similarity = await calculateSimilarity(store, oldSha, newSha, {
+ *   algorithm: 'line',
+ *   ignoreWhitespace: true
+ * })
  */
-export async function calculateSimilarity(store, oldSha, newSha) {
+export async function calculateSimilarity(store, oldSha, newSha, options = {}) {
     // If same SHA, 100% similar
     if (oldSha === newSha) {
         return 100;
@@ -130,27 +148,29 @@ export async function calculateSimilarity(store, oldSha, newSha) {
     if (!oldBlob || !newBlob) {
         return 0;
     }
-    // Use a simple character-by-character comparison for similarity
-    // This is a basic approach; a more sophisticated algorithm would use
-    // something like xdiff or Myers diff
-    const oldStr = new TextDecoder().decode(oldBlob);
-    const newStr = new TextDecoder().decode(newBlob);
-    if (oldStr === newStr) {
-        return 100;
+    // Map algorithm option to SimilarityAlgorithm enum
+    let algorithm;
+    switch (options.algorithm) {
+        case 'hash':
+            algorithm = SimilarityAlgorithm.HASH_BASED;
+            break;
+        case 'line':
+            algorithm = SimilarityAlgorithm.LINE_BASED;
+            break;
+        case 'chunk':
+            algorithm = SimilarityAlgorithm.CHUNK_BASED;
+            break;
+        case 'auto':
+        default:
+            algorithm = SimilarityAlgorithm.AUTO;
     }
-    // Count matching characters at each position
-    const maxLen = Math.max(oldStr.length, newStr.length);
-    if (maxLen === 0) {
-        return 100;
-    }
-    let matches = 0;
-    const minLen = Math.min(oldStr.length, newStr.length);
-    for (let i = 0; i < minLen; i++) {
-        if (oldStr[i] === newStr[i]) {
-            matches++;
-        }
-    }
-    return Math.round((matches / maxLen) * 100);
+    // Use the improved similarity algorithm
+    const result = await computeSimilarity(oldBlob, newBlob, {
+        algorithm,
+        ignoreWhitespace: options.ignoreWhitespace,
+        maxContentSize: options.maxContentSize
+    });
+    return result.similarity;
 }
 /**
  * Parse a file mode string and determine its type
@@ -308,7 +328,7 @@ export async function diffTrees(store, oldTreeSha, newTreeSha, options = {}) {
         };
     }
     // Get old tree entries
-    let oldEntries = new Map();
+    const oldEntries = new Map();
     if (oldTreeSha !== null) {
         const oldTree = await store.getTree(oldTreeSha);
         if (!oldTree) {
@@ -327,7 +347,7 @@ export async function diffTrees(store, oldTreeSha, newTreeSha, options = {}) {
         }
     }
     // Get new tree entries
-    let newEntries = new Map();
+    const newEntries = new Map();
     if (newTreeSha !== null) {
         const newTree = await store.getTree(newTreeSha);
         if (!newTree) {
@@ -465,58 +485,124 @@ export async function diffTrees(store, oldTreeSha, newTreeSha, options = {}) {
  * Detect renames in a set of diff entries
  *
  * This function takes a list of added and deleted files and attempts to
- * match them based on content similarity to detect renames.
+ * match them based on content similarity to detect renames. Supports
+ * multiple similarity algorithms and can detect renames across directory moves.
  *
  * @param store - Object store for retrieving blob contents
  * @param entries - Initial diff entries (before rename detection)
- * @param options - Diff options (particularly similarityThreshold)
+ * @param options - Diff options including:
+ *   - similarityThreshold: Minimum similarity percentage (0-100, default: 50)
+ *   - similarityAlgorithm: Algorithm to use ('hash', 'line', 'chunk', 'auto')
+ *   - ignoreWhitespace: Ignore whitespace when computing similarity
+ *   - findRenamesFrom: Limit rename sources to specific paths
+ *   - breakRewrites: Break complete rewrites into delete/add pairs
+ *   - breakRewriteThreshold: Threshold for breaking rewrites (default: 60)
  * @returns Promise resolving to entries with renames detected
+ *
+ * @example
+ * // Basic rename detection
+ * const result = await detectRenames(store, entries, { similarityThreshold: 50 })
+ *
+ * @example
+ * // With specific algorithm and whitespace handling
+ * const result = await detectRenames(store, entries, {
+ *   similarityThreshold: 75,
+ *   similarityAlgorithm: 'line',
+ *   ignoreWhitespace: true
+ * })
  */
 export async function detectRenames(store, entries, options = {}) {
-    const { similarityThreshold = 50 } = options;
-    const deleted = entries.filter(e => e.status === DiffStatus.DELETED);
+    const { similarityThreshold = 50, similarityAlgorithm = 'auto', ignoreWhitespace = false, findRenamesFrom, breakRewrites = false, breakRewriteThreshold = 60 } = options;
+    let deleted = entries.filter(e => e.status === DiffStatus.DELETED);
     const added = entries.filter(e => e.status === DiffStatus.ADDED);
     const other = entries.filter(e => e.status !== DiffStatus.DELETED && e.status !== DiffStatus.ADDED);
+    // Filter deleted files by findRenamesFrom paths if specified
+    if (findRenamesFrom && findRenamesFrom.length > 0) {
+        deleted = deleted.filter(e => {
+            return findRenamesFrom.some(pattern => {
+                if (pattern.includes('*')) {
+                    return matchGlob(pattern, e.path);
+                }
+                return e.path.startsWith(pattern) || e.path === pattern;
+            });
+        });
+    }
     const matchedDeleted = new Set();
     const matchedAdded = new Set();
     const renames = [];
-    // Try to match deleted files with added files
+    // Build similarity computation options
+    const similarityOptions = {
+        algorithm: similarityAlgorithm,
+        ignoreWhitespace
+    };
+    // First pass: find exact renames (same SHA)
     for (const del of deleted) {
         if (matchedDeleted.has(del.path))
             continue;
-        let bestMatch = null;
-        let bestSimilarity = 0;
         for (const add of added) {
             if (matchedAdded.has(add.path))
                 continue;
             // Check if same SHA (exact rename)
             if (del.oldSha === add.newSha) {
-                bestMatch = add;
-                bestSimilarity = 100;
+                matchedDeleted.add(del.path);
+                matchedAdded.add(add.path);
+                renames.push({
+                    path: add.path,
+                    oldPath: del.path,
+                    status: DiffStatus.RENAMED,
+                    oldMode: del.oldMode,
+                    newMode: add.newMode,
+                    oldSha: del.oldSha,
+                    newSha: add.newSha,
+                    similarity: 100
+                });
                 break;
             }
-            // Calculate similarity if both SHAs exist
-            if (del.oldSha && add.newSha) {
-                const similarity = await calculateSimilarity(store, del.oldSha, add.newSha);
-                if (similarity >= similarityThreshold && similarity > bestSimilarity) {
-                    bestMatch = add;
-                    bestSimilarity = similarity;
-                }
-            }
         }
-        if (bestMatch && bestSimilarity >= similarityThreshold) {
-            matchedDeleted.add(del.path);
-            matchedAdded.add(bestMatch.path);
-            renames.push({
-                path: bestMatch.path,
-                oldPath: del.path,
-                status: DiffStatus.RENAMED,
-                oldMode: del.oldMode,
-                newMode: bestMatch.newMode,
-                oldSha: del.oldSha,
-                newSha: bestMatch.newSha,
-                similarity: bestSimilarity
-            });
+    }
+    // Second pass: find similar renames using content comparison
+    // Sort by filename similarity first to improve matching quality
+    const unmatchedDeleted = deleted.filter(e => !matchedDeleted.has(e.path));
+    const unmatchedAdded = added.filter(e => !matchedAdded.has(e.path));
+    // Build a matrix of potential matches sorted by filename similarity
+    const candidates = [];
+    for (const del of unmatchedDeleted) {
+        for (const add of unmatchedAdded) {
+            // Compute filename similarity for prioritization
+            const delName = del.path.split('/').pop() || del.path;
+            const addName = add.path.split('/').pop() || add.path;
+            const filenameSimilarity = computeFilenameSimilarity(delName, addName);
+            candidates.push({ del, add, filenameSimilarity });
+        }
+    }
+    // Sort candidates by filename similarity (descending) for better matching
+    candidates.sort((a, b) => b.filenameSimilarity - a.filenameSimilarity);
+    // Try to match candidates
+    for (const { del, add } of candidates) {
+        if (matchedDeleted.has(del.path) || matchedAdded.has(add.path))
+            continue;
+        // Calculate content similarity if both SHAs exist
+        if (del.oldSha && add.newSha) {
+            const similarity = await calculateSimilarity(store, del.oldSha, add.newSha, similarityOptions);
+            if (similarity >= similarityThreshold) {
+                // Check if this should be broken as a rewrite
+                if (breakRewrites && similarity < breakRewriteThreshold) {
+                    // Treat as delete + add instead of rename
+                    continue;
+                }
+                matchedDeleted.add(del.path);
+                matchedAdded.add(add.path);
+                renames.push({
+                    path: add.path,
+                    oldPath: del.path,
+                    status: DiffStatus.RENAMED,
+                    oldMode: del.oldMode,
+                    newMode: add.newMode,
+                    oldSha: del.oldSha,
+                    newSha: add.newSha,
+                    similarity
+                });
+            }
         }
     }
     // Collect unmatched deleted and added entries
@@ -534,20 +620,85 @@ export async function detectRenames(store, entries, options = {}) {
     return result;
 }
 /**
+ * Compute filename similarity for prioritizing rename candidates.
+ *
+ * @param name1 - First filename
+ * @param name2 - Second filename
+ * @returns Similarity score (0-100)
+ */
+function computeFilenameSimilarity(name1, name2) {
+    if (name1 === name2)
+        return 100;
+    // Normalize: remove common prefixes/suffixes like version numbers
+    const normalize = (s) => s.toLowerCase().replace(/[._-]/g, '');
+    const n1 = normalize(name1);
+    const n2 = normalize(name2);
+    if (n1 === n2)
+        return 90;
+    // Check for common substring
+    const minLen = Math.min(n1.length, n2.length);
+    const maxLen = Math.max(n1.length, n2.length);
+    if (minLen === 0)
+        return 0;
+    // Count matching characters
+    let matches = 0;
+    for (let i = 0; i < minLen; i++) {
+        if (n1[i] === n2[i])
+            matches++;
+    }
+    return Math.round((matches / maxLen) * 100);
+}
+/**
  * Detect copies in a set of diff entries
  *
  * This function takes a list of diff entries and attempts to detect
- * if any added files are copies of existing files.
+ * if any added files are copies of existing files. Supports multiple
+ * similarity algorithms and can filter by source paths.
  *
  * @param store - Object store for retrieving blob contents
  * @param entries - Initial diff entries
  * @param existingPaths - Map of existing paths to their SHAs
- * @param options - Diff options
+ * @param options - Diff options including:
+ *   - similarityThreshold: Minimum similarity percentage (0-100, default: 50)
+ *   - similarityAlgorithm: Algorithm to use ('hash', 'line', 'chunk', 'auto')
+ *   - ignoreWhitespace: Ignore whitespace when computing similarity
+ *   - findCopiesFrom: Limit copy sources to specific paths
  * @returns Promise resolving to entries with copies detected
+ *
+ * @example
+ * // Basic copy detection
+ * const result = await detectCopies(store, entries, existingPaths)
+ *
+ * @example
+ * // With specific source paths
+ * const result = await detectCopies(store, entries, existingPaths, {
+ *   findCopiesFrom: ['src/templates/*']
+ * })
  */
 export async function detectCopies(store, entries, existingPaths, options = {}) {
-    const { similarityThreshold = 50 } = options;
+    const { similarityThreshold = 50, similarityAlgorithm = 'auto', ignoreWhitespace = false, findCopiesFrom } = options;
     const result = [];
+    // Build similarity computation options
+    const similarityOptions = {
+        algorithm: similarityAlgorithm,
+        ignoreWhitespace
+    };
+    // Filter existing paths if findCopiesFrom is specified
+    let sourcePaths = existingPaths;
+    if (findCopiesFrom && findCopiesFrom.length > 0) {
+        sourcePaths = new Map();
+        for (const [path, sha] of existingPaths) {
+            const matches = findCopiesFrom.some(pattern => {
+                if (pattern.includes('*')) {
+                    return matchGlob(pattern, path);
+                }
+                return path.startsWith(pattern) || path === pattern;
+            });
+            if (matches) {
+                sourcePaths.set(path, sha);
+            }
+        }
+    }
     for (const entry of entries) {
         if (entry.status !== DiffStatus.ADDED) {
             result.push(entry);
@@ -555,7 +706,7 @@ export async function detectCopies(store, entries, existingPaths, options = {}) 
         }
         let bestMatch = null;
         let bestSimilarity = 0;
-        for (const [path, sha] of existingPaths) {
+        for (const [path, sha] of sourcePaths) {
             // Check for exact match
             if (sha === entry.newSha) {
                 bestMatch = { path, sha };
@@ -564,7 +715,7 @@ export async function detectCopies(store, entries, existingPaths, options = {}) 
             }
             // Calculate similarity
             if (entry.newSha) {
-                const similarity = await calculateSimilarity(store, sha, entry.newSha);
+                const similarity = await calculateSimilarity(store, sha, entry.newSha, similarityOptions);
                 if (similarity >= similarityThreshold && similarity > bestSimilarity) {
                     bestMatch = { path, sha };
                     bestSimilarity = similarity;

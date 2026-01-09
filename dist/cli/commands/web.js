@@ -568,11 +568,12 @@ export async function uploadPreview(html, options) {
                 });
             }
             catch (err) {
-                if (err.name === 'AbortError') {
+                const errorObj = err;
+                if (errorObj.name === 'AbortError') {
                     throw new Error('Request timed out');
                 }
                 // Wrap network errors with a better message
-                const message = err?.message || String(err);
+                const message = errorObj?.message || String(err);
                 // Try to infer error type from endpoint URL for better error messages
                 // This helps in testing scenarios where mock servers may be unreachable
                 if (endpoint.includes('/500') || endpoint.includes('/502') || endpoint.includes('/503')) {

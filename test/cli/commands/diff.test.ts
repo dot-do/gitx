@@ -1135,6 +1135,259 @@ describe('gitx diff command', () => {
   })
 })
 
+// ============================================================================
+// Histogram Diff Algorithm Tests
+// ============================================================================
+describe('Histogram diff algorithm', () => {
+  it('should compute diff using histogram algorithm', () => {
+    const oldContent = 'line1\nline2\nline3'
+    const newContent = 'line1\nmodified\nline3'
+
+    const hunks = computeUnifiedDiff(oldContent, newContent, { histogram: true })
+
+    expect(hunks).toBeInstanceOf(Array)
+    expect(hunks.length).toBeGreaterThan(0)
+  })
+
+  it('should handle repeated lines better than standard LCS', () => {
+    // Content with many repeated boilerplate lines
+    const oldContent = [
+      'function foo() {',
+      '  return {',
+      '    a: 1,',
+      '    b: 2,',
+      '  };',
+      '}',
+      '',
+      'function bar() {',
+      '  return {',
+      '    c: 3,',
+      '    d: 4,',
+      '  };',
+      '}'
+    ].join('\n')
+
+    const newContent = [
+      'function foo() {',
+      '  return {',
+      '    a: 1,',
+      '    b: 2,',
+      '    e: 5,', // Added line
+      '  };',
+      '}',
+      '',
+      'function bar() {',
+      '  return {',
+      '    c: 3,',
+      '    d: 4,',
+      '  };',
+      '}'
+    ].join('\n')
+
+    const hunks = computeUnifiedDiff(oldContent, newContent, { histogram: true })
+
+    expect(hunks).toBeInstanceOf(Array)
+    // Should detect the addition
+    const allLines = hunks.flatMap(h => h.lines)
+    const additions = allLines.filter(l => l.type === 'addition')
+    expect(additions.some(l => l.content.includes('e: 5'))).toBe(true)
+  })
+
+  it('should handle binary-like content with many repeated sections', () => {
+    // Simulate content with many identical lines
+    const repeatedLine = '  item: value,'
+    const oldContent = [
+      'config {',
+      ...Array(10).fill(repeatedLine),
+      '}'
+    ].join('\n')
+
+    const newContent = [
+      'config {',
+      ...Array(10).fill(repeatedLine),
+      '  newItem: newValue,',
+      '}'
+    ].join('\n')
+
+    const hunks = computeUnifiedDiff(oldContent, newContent, { histogram: true })
+
+    expect(hunks).toBeInstanceOf(Array)
+    const allLines = hunks.flatMap(h => h.lines)
+    const additions = allLines.filter(l => l.type === 'addition')
+    expect(additions.some(l => l.content.includes('newItem'))).toBe(true)
+  })
+
+  it('should use histogram algorithm via algorithm option', () => {
+    const oldContent = 'a\nb\nc'
+    const newContent = 'a\nX\nc'
+
+    const hunks = computeUnifiedDiff(oldContent, newContent, { algorithm: 'histogram' })
+
+    expect(hunks).toBeInstanceOf(Array)
+  })
+
+  it('should handle empty files', () => {
+    const hunks1 = computeUnifiedDiff('', 'new content', { histogram: true })
+    expect(hunks1.length).toBeGreaterThan(0)
+
+    const hunks2 = computeUnifiedDiff('old content', '', { histogram: true })
+    expect(hunks2.length).toBeGreaterThan(0)
+
+    const hunks3 = computeUnifiedDiff('', '', { histogram: true })
+    expect(hunks3.length).toBe(0)
+  })
+
+  it('should respect context option with histogram', () => {
+    const oldContent = 'a\nb\nc\nd\ne\nf\ng\nh\ni\nj'
+    const newContent = 'a\nb\nc\nd\nX\nf\ng\nh\ni\nj'
+
+    const hunksDefault = computeUnifiedDiff(oldContent, newContent, { histogram: true })
+    const hunksNoContext = computeUnifiedDiff(oldContent, newContent, { histogram: true, context: 0 })
+
+    // With no context, should have fewer lines
+    if (hunksDefault[0] && hunksNoContext[0]) {
+      expect(hunksNoContext[0].lines.length).toBeLessThanOrEqual(hunksDefault[0].lines.length)
+    }
+  })
+
+  it('should prefer unique lines as anchors', () => {
+    // The unique line "UNIQUE_MARKER" should be used as anchor
+    const oldContent = [
+      'common',
+      'common',
+      'UNIQUE_MARKER',
+      'common',
+      'common'
+    ].join('\n')
+
+    const newContent = [
+      'common',
+      'NEW_LINE',
+      'common',
+      'UNIQUE_MARKER',
+      'common',
+      'common'
+    ].join('\n')
+
+    const hunks = computeUnifiedDiff(oldContent, newContent, { histogram: true })
+
+    // Should find UNIQUE_MARKER as context (unchanged)
+    const allLines = hunks.flatMap(h => h.lines)
+    const contextLines = allLines.filter(l => l.type === 'context')
+    expect(contextLines.some(l => l.content === 'UNIQUE_MARKER')).toBe(true)
+  })
+})
+
+// ============================================================================
+// Patience Diff Algorithm Tests
+// ============================================================================
+describe('Patience diff algorithm', () => {
+  it('should compute diff using patience algorithm', () => {
+    const oldContent = 'line1\nline2\nline3'
+    const newContent = 'line1\nmodified\nline3'
+
+    const hunks = computeUnifiedDiff(oldContent, newContent, { algorithm: 'patience' })
+
+    expect(hunks).toBeInstanceOf(Array)
+    expect(hunks.length).toBeGreaterThan(0)
+  })
+
+  it('should use unique lines as anchors', () => {
+    const oldContent = [
+      'header',
+      'common',
+      'unique_old_line',
+      'common',
+      'footer'
+    ].join('\n')
+
+    const newContent = [
+      'header',
+      'common',
+      'new_line_here',
+      'unique_old_line',
+      'common',
+      'footer'
+    ].join('\n')
+
+    const hunks = computeUnifiedDiff(oldContent, newContent, { algorithm: 'patience' })
+
+    expect(hunks).toBeInstanceOf(Array)
+    // Should use unique lines (header, unique_old_line, footer) as anchors
+    const allLines = hunks.flatMap(h => h.lines)
+    const contextLines = allLines.filter(l => l.type === 'context')
+    expect(contextLines.some(l => l.content === 'unique_old_line')).toBe(true)
+  })
+
+  it('should handle code refactoring scenarios', () => {
+    const oldContent = [
+      'function old() {',
+      '  console.log("old");',
+      '}'
+    ].join('\n')
+
+    const newContent = [
+      'function new_function() {',
+      '  console.log("new");',
+      '}',
+      '',
+      'function old() {',
+      '  console.log("old");',
+      '}'
+    ].join('\n')
+
+    const hunks = computeUnifiedDiff(oldContent, newContent, { algorithm: 'patience' })
+
+    expect(hunks).toBeInstanceOf(Array)
+    // Should detect additions for the new function
+    const allLines = hunks.flatMap(h => h.lines)
+    const additions = allLines.filter(l => l.type === 'addition')
+    expect(additions.length).toBeGreaterThan(0)
+  })
+})
+
+// ============================================================================
+// Algorithm Comparison Tests
+// ============================================================================
+describe('Diff algorithm comparison', () => {
+  it('should produce valid output with all algorithms', () => {
+    const oldContent = 'line1\nline2\nline3'
+    const newContent = 'line1\nmodified\nline3'
+
+    const myersHunks = computeUnifiedDiff(oldContent, newContent, { algorithm: 'myers' })
+    const histogramHunks = computeUnifiedDiff(oldContent, newContent, { algorithm: 'histogram' })
+    const patienceHunks = computeUnifiedDiff(oldContent, newContent, { algorithm: 'patience' })
+
+    // All should produce valid hunks
+    expect(myersHunks).toBeInstanceOf(Array)
+    expect(histogramHunks).toBeInstanceOf(Array)
+    expect(patienceHunks).toBeInstanceOf(Array)
+
+    // All should detect the same change
+    const myersAdditions = myersHunks.flatMap(h => h.lines).filter(l => l.type === 'addition')
+    const histogramAdditions = histogramHunks.flatMap(h => h.lines).filter(l => l.type === 'addition')
+    const patienceAdditions = patienceHunks.flatMap(h => h.lines).filter(l => l.type === 'addition')
+
+    expect(myersAdditions.some(l => l.content === 'modified')).toBe(true)
+    expect(histogramAdditions.some(l => l.content === 'modified')).toBe(true)
+    expect(patienceAdditions.some(l => l.content === 'modified')).toBe(true)
+  })
+
+  it('histogram flag should be shorthand for algorithm histogram', () => {
+    const oldContent = 'a\nb\nc'
+    const newContent = 'a\nX\nc'
+
+    const withFlag = computeUnifiedDiff(oldContent, newContent, { histogram: true })
+    const withAlgorithm = computeUnifiedDiff(oldContent, newContent, { algorithm: 'histogram' })
+
+    // Both should produce equivalent results
+    expect(withFlag.length).toBe(withAlgorithm.length)
+    if (withFlag.length > 0 && withAlgorithm.length > 0) {
+      expect(withFlag[0].lines.length).toBe(withAlgorithm[0].lines.length)
+    }
+  })
+})
+
 describe('Diff Module Exports', () => {
   it('should export diffCommand function', async () => {
     const module = await import('../../../src/cli/commands/diff')
@@ -1179,6 +1432,22 @@ describe('Diff Module Exports', () => {
   it('should export computeWordDiff function', async () => {
     const module = await import('../../../src/cli/commands/diff')
     expect(typeof module.computeWordDiff).toBe('function')
+  })
+
+  it('should export computeHistogramDiff function', async () => {
+    const module = await import('../../../src/cli/commands/diff')
+    expect(typeof module.computeHistogramDiff).toBe('function')
+  })
+
+  it('should export computePatienceDiff function', async () => {
+    const module = await import('../../../src/cli/commands/diff')
+    expect(typeof module.computePatienceDiff).toBe('function')
+  })
+
+  it('should export DiffAlgorithm type', async () => {
+    // Type check - this verifies the export exists at compile time
+    const algo: import('../../../src/cli/commands/diff').DiffAlgorithm = 'histogram'
+    expect(['myers', 'patience', 'histogram']).toContain(algo)
   })
 
   it('should export formatting functions', async () => {

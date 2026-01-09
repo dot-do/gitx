@@ -103,6 +103,40 @@ export default GitX({
 })
 ```
 
+## DO Integration
+
+gitx provides the `$.git` capability for dotdo Durable Objects:
+
+```typescript
+import { DO } from 'dotdo/git'
+
+class MySite extends DO {
+  async syncFromGit() {
+    // $.git is lazy-loaded from gitx
+    await this.$.git.pull('origin', 'main')
+    const status = await this.$.git.status()
+    await this.$.git.commit('Update content')
+  }
+}
+```
+
+### As an RPC Service
+
+For heavy git operations, gitx can run as a separate Worker to keep your DO bundle small:
+
+```toml
+# wrangler.toml
+[[services]]
+binding = "GITX"
+service = "gitx-do"
+```
+
+```typescript
+// Heavy operations go through RPC
+const log = await env.GITX.log({ limit: 100 })
+const diff = await env.GITX.diff('HEAD~10..HEAD')
+```
+
 ## Features
 
 ### Repository Operations

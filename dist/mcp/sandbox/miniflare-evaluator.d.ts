@@ -1,7 +1,8 @@
 /**
  * @fileoverview Miniflare-based Code Evaluator
  *
- * Provides local V8 isolate evaluation using Miniflare for development.
+ * Provides secure V8 isolate evaluation using Miniflare/workerd sandboxing.
+ * Based on patterns from ai-evaluate package.
  */
 import { ObjectStoreProxy } from './object-store-proxy';
 export interface MiniflareEvaluatorConfig {

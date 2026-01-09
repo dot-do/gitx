@@ -220,11 +220,12 @@ class FSIndexImpl {
             this.parseIndex(new Uint8Array(data));
         }
         catch (error) {
-            if (error.code === 'ENOENT') {
+            const nodeError = error;
+            if (nodeError.code === 'ENOENT') {
                 this.entries = [];
                 return;
             }
-            throw new FSAdapterError(`Failed to read index: ${error.message}`, 'CORRUPT_INDEX', indexPath);
+            throw new FSAdapterError(`Failed to read index: ${nodeError.message}`, 'CORRUPT_INDEX', indexPath);
         }
     }
     parseIndex(data) {
@@ -517,7 +518,8 @@ class FSPackReaderImpl {
             return index;
         }
         catch (error) {
-            throw new FSAdapterError(`Failed to read pack index: ${error.message}`, 'CORRUPT_PACK', idxPath);
+            const nodeError = error;
+            throw new FSAdapterError(`Failed to read pack index: ${nodeError.message}`, 'CORRUPT_PACK', idxPath);
         }
     }
     async getPackObjects(packName) {
@@ -531,7 +533,8 @@ class FSPackReaderImpl {
         }
         catch (error) {
             // Return empty array if pack doesn't exist
-            if (error.message?.includes('ENOENT')) {
+            const nodeError = error;
+            if (nodeError.message?.includes('ENOENT')) {
                 return [];
             }
             throw error;
@@ -777,12 +780,13 @@ class FSAdapterImpl {
         catch (error) {
             if (error instanceof FSAdapterError)
                 throw error;
-            if (error.code === 'ENOENT')
+            const nodeError = error;
+            if (nodeError.code === 'ENOENT')
                 return null;
-            if (error.code === 'EACCES' || error.code === 'EPERM') {
+            if (nodeError.code === 'EACCES' || nodeError.code === 'EPERM') {
                 throw new FSAdapterError(`Permission denied reading object: ${sha}`, 'READ_ERROR', objPath);
             }
-            throw new FSAdapterError(`Failed to read object ${sha}: ${error.message}`, 'CORRUPT_OBJECT', objPath);
+            throw new FSAdapterError(`Failed to read object ${sha}: ${nodeError.message}`, 'CORRUPT_OBJECT', objPath);
         }
     }
     async hasObject(sha) {

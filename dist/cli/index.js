@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 /**
  * @fileoverview CLI Entry Point for gitx
  *
@@ -26,11 +27,16 @@
 import cac from 'cac';
 import { existsSync } from 'fs';
 import { resolve } from 'path';
-// ============================================================================
-// Constants
-// ============================================================================
+import { checkoutCommand } from './commands/checkout';
+import { resetCommand } from './commands/reset';
+import { packRefsCommand } from './commands/pack-refs';
+import { reflogCommand } from './commands/reflog';
+import { worktreeCommand } from './commands/worktree';
+import { submoduleCommand } from './commands/submodule';
+import { difftoolCommand } from './commands/difftool';
+import { sparseCheckoutCommand } from './commands/sparse-checkout';
 /** Available subcommands for the CLI */
-const SUBCOMMANDS = ['status', 'diff', 'log', 'blame', 'commit', 'branch', 'review', 'web'];
+const SUBCOMMANDS = ['status', 'diff', 'difftool', 'log', 'blame', 'commit', 'branch', 'checkout', 'merge', 'review', 'web', 'reset', 'fetch', 'push', 'pack-refs', 'reflog', 'worktree', 'submodule', 'stash', 'add', 'sparse-checkout'];
 /** Current CLI version */
 const VERSION = '0.0.1';
 /** CLI name */
@@ -136,13 +142,18 @@ export class CLI {
         const parsed = parseArgs(args);
         // Check for help flag
         if (parsed.options.help || parsed.options.h) {
-            if (parsed.command) {
+            // If command has a registered handler, let it handle --help
+            if (parsed.command && this.handlers.has(parsed.command)) {
+                // Pass through to command handler - it should handle --help itself
+            }
+            else if (parsed.command) {
                 this.stdout(this.getSubcommandHelp(parsed.command));
+                return { exitCode: 0, command: parsed.command };
             }
             else {
                 this.stdout(this.getHelp());
+                return { exitCode: 0, command: parsed.command };
             }
-            return { exitCode: 0, command: parsed.command };
         }
         // Check for version flag (only when no command is specified)
         // When a command is present, -v should be interpreted as verbose for that command
@@ -157,8 +168,16 @@ export class CLI {
         }
         // Check for unknown flags (flags starting with -- that aren't recognized)
         const knownFlags = ['cwd', 'C', 'help', 'h', 'version', 'v', 'short', 'branch', 'staged',
-            'cached', 'n', 'oneline', 'graph', 'all', 'format', 'L', 'm', 'amend', 'a', 'd', 'D', 'list',
-            'interactive', 'port', 'open', 'verbose', 'vv'];
+            'cached', 'histogram', 'patience', 'algorithm', 'n', 'oneline', 'graph', 'all', 'format', 'L', 'm', 'amend', 'a', 'd', 'D', 'list',
+            'interactive', 'i', 'l', 'port', 'open', 'verbose', 'vv', 'b', 'B', 'force', 'f', 'detach', 'quiet', 'q', 'merge', 'orphan',
+            'no-ff', 'noFf', 'ff', 'ff-only', 'ffOnly', 'squash', 'abort', 'continue', 'strategy', 'strategy-option', 'strategyOption',
+            'dry-run', 'dryRun', 'update', 'u', 'A', 'N', 'intent-to-add', 'intentToAdd', 'p', 'patch', 'refresh',
+            'soft', 'mixed', 'hard', 'keep',
+            'prune', 'tags', 'depth', 'deepen', 'unshallow',
+            'set-upstream', 'setUpstream', 'force-with-lease', 'forceWithLease', 'delete', 'no-verify', 'noVerify',
+            'expire', 'limit',
+            'tool', 'no-prompt', 'noPrompt', 'prompt', 'dir-diff', 'dirDiff', 'trust-exit-code', 'trustExitCode',
+            'no-trust-exit-code', 'noTrustExitCode', 'tool-help', 'toolHelp', 'gui', 'g', 'y'];
         for (const key of Object.keys(parsed.options)) {
             if (!knownFlags.includes(key) && key !== '--') {
                 this.stderr(`Unknown option: --${key}\nRun 'gitx --help' for available commands.`);
@@ -225,14 +244,22 @@ export class CLI {
 Usage: ${this.name} [options] <command> [args...]
 
 Commands:
-  status    Show the working tree status
-  diff      Show changes between commits
-  log       Show commit logs
-  blame     Show what revision and author last modified each line
-  commit    Record changes to the repository
-  branch    List, create, or delete branches
-  review    Review pull requests
-  web       Start the web interface
+  status          Show the working tree status
+  diff            Show changes between commits
+  difftool        Show changes using external diff tool
+  log             Show commit logs
+  blame           Show what revision and author last modified each line
+  commit          Record changes to the repository
+  branch          List, create, or delete branches
+  checkout        Switch branches or restore working tree files
+  reset           Reset current HEAD to the specified state
+  reflog          Manage reflog information
+  pack-refs       Pack heads and tags for efficient repository access
+  worktree        Manage multiple working trees
+  submodule       Initialize, update or inspect submodules
+  sparse-checkout Manage sparse checkout for partial working trees
+  review          Review pull requests
+  web             Start the web interface
 
 Options:
   -h, --help     Show help
@@ -252,10 +279,18 @@ Options:
         const descriptions = {
             status: 'Show the working tree status',
             diff: 'Show changes between commits',
+            difftool: 'Show changes using external diff tool',
             log: 'Show commit logs',
             blame: 'Show what revision and author last modified each line',
             commit: 'Record changes to the repository',
             branch: 'List, create, or delete branches',
+            checkout: 'Switch branches or restore working tree files',
+            reset: 'Reset current HEAD to the specified state',
+            reflog: 'Manage reflog information',
+            'pack-refs': 'Pack heads and tags for efficient repository access',
+            worktree: 'Manage multiple working trees',
+            submodule: 'Initialize, update or inspect submodules',
+            'sparse-checkout': 'Manage sparse checkout for partial working trees',
             review: 'Review pull requests',
             web: 'Start the web interface'
         };
@@ -412,6 +447,9 @@ export function parseArgs(args) {
     // Diff command options
     cli.option('--staged', 'Show staged changes');
     cli.option('--cached', 'Show cached changes (alias for staged)');
+    cli.option('--histogram', 'Use histogram diff algorithm');
+    cli.option('--patience', 'Use patience diff algorithm');
+    cli.option('--algorithm <algorithm>', 'Diff algorithm (myers, patience, histogram)');
     // Log command options
     cli.option('-n <count>', 'Limit the number of commits');
     cli.option('--oneline', 'Show each commit on a single line');
@@ -430,11 +468,55 @@ export function parseArgs(args) {
     cli.option('--list', 'List branches');
     cli.option('-v, --verbose', 'Verbose output');
     cli.option('-vv', 'Very verbose output');
+    // Checkout command options
+    cli.option('-b <branch>', 'Create and switch to a new branch');
+    cli.option('-B <branch>', 'Create or reset a branch and switch to it');
+    cli.option('--force', 'Force checkout, discarding local changes');
+    cli.option('-f', 'Force checkout (short for --force)');
+    cli.option('--detach', 'Detach HEAD at named commit');
+    cli.option('--quiet', 'Suppress feedback messages');
+    cli.option('-q', 'Quiet mode');
+    cli.option('--merge', 'Perform a 3-way merge with the new branch');
+    cli.option('--orphan <branch>', 'Create a new orphan branch');
     // Review command options
     cli.option('--interactive', 'Interactive review mode');
     // Web command options
     cli.option('--port <port>', 'Port number');
     cli.option('--open', 'Open in browser');
+    // Merge command options
+    cli.option('--no-ff', 'Create a merge commit even when fast-forward is possible');
+    cli.option('--ff-only', 'Only allow fast-forward merges');
+    cli.option('--squash', 'Squash commits into a single changeset');
+    cli.option('--abort', 'Abort the current merge in progress');
+    cli.option('--continue', 'Continue the current merge after resolving conflicts');
+    cli.option('--strategy <strategy>', 'Merge strategy to use');
+    cli.option('--strategy-option <option>', 'Strategy-specific option');
+    // Add command options
+    cli.option('-A', 'Add all files');
+    cli.option('-u, --update', 'Update tracked files only');
+    cli.option('--dry-run', 'Dry run - show what would be added');
+    cli.option('-N, --intent-to-add', 'Mark file for later adding');
+    cli.option('-p, --patch', 'Interactive patch mode');
+    cli.option('--refresh', 'Refresh index stat info');
+    // Reset command options
+    cli.option('--soft', 'Reset HEAD only, keep staging area and working tree');
+    cli.option('--mixed', 'Reset HEAD and staging area (default)');
+    cli.option('--hard', 'Reset HEAD, staging area, and working tree');
+    cli.option('--keep', 'Reset keeping local changes when safe');
+    // Fetch command options
+    cli.option('--prune', 'Remove any remote-tracking references that no longer exist on the remote');
+    cli.option('--tags', 'Fetch all tags from the remote');
+    cli.option('--depth <depth>', 'Limit fetching to the specified number of commits');
+    cli.option('--deepen <depth>', 'Deepen the history of a shallow repository');
+    cli.option('--unshallow', 'Convert a shallow repository to a complete one');
+    // Push command options
+    cli.option('-u, --set-upstream', 'Set upstream tracking for the current branch');
+    cli.option('--force-with-lease', 'Force push with safety check');
+    cli.option('--delete', 'Delete remote branch');
+    cli.option('--no-verify', 'Skip pre-push hooks');
+    // Reflog command options
+    cli.option('--expire <days>', 'Expire entries older than specified days');
+    cli.option('--limit <count>', 'Limit number of entries to show');
     // Parse arguments
     const parsed = cli.parse(['node', 'gitx', ...args], { run: false });
     // Extract command and args
@@ -475,12 +557,32 @@ export function parseArgs(args) {
     // Clean up options object
     const options = { ...parsed.options };
     delete options['--'];
-    // Convert numeric options
+    // Convert numeric options, but preserve non-numeric strings
     if (options.n !== undefined && typeof options.n === 'string') {
-        options.n = parseInt(options.n, 10);
+        const parsed = parseInt(options.n, 10);
+        if (!isNaN(parsed)) {
+            options.n = parsed;
+        }
+        // If NaN, keep the original string value (e.g., for git add -n file.txt)
     }
     if (options.port !== undefined && typeof options.port === 'string') {
         options.port = parseInt(options.port, 10);
+    }
+    if (options.depth !== undefined && typeof options.depth === 'string') {
+        options.depth = parseInt(options.depth, 10);
+    }
+    if (options.deepen !== undefined && typeof options.deepen === 'string') {
+        options.deepen = parseInt(options.deepen, 10);
+    }
+    // Fix cac quirk: boolean flags with dashes (like --ff-only) get parsed incorrectly,
+    // capturing the next arg as their value. Fix by moving the value to args.
+    const booleanFlags = ['ffOnly', 'noFf', 'ff', 'squash', 'abort', 'continue', 'dryRun', 'refresh'];
+    for (const flag of booleanFlags) {
+        if (options[flag] && typeof options[flag] === 'string') {
+            // The value was incorrectly captured - move it to args
+            commandArgs.push(options[flag]);
+            options[flag] = true;
+        }
     }
     return {
         command,
@@ -518,6 +620,15 @@ export async function runCLI(args, options = {}) {
         stdout: options.stdout,
         stderr: options.stderr
     });
+    // Register built-in commands
+    cli.registerCommand('checkout', checkoutCommand);
+    cli.registerCommand('reset', resetCommand);
+    cli.registerCommand('pack-refs', packRefsCommand);
+    cli.registerCommand('reflog', reflogCommand);
+    cli.registerCommand('worktree', worktreeCommand);
+    cli.registerCommand('submodule', submoduleCommand);
+    cli.registerCommand('difftool', difftoolCommand);
+    cli.registerCommand('sparse-checkout', sparseCheckoutCommand);
     return cli.run(args);
 }
 //# sourceMappingURL=index.js.map

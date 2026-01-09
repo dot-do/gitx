@@ -555,7 +555,7 @@ describe('MCP Git Tool Definitions', () => {
         registerTool(tool)
         await invokeTool('param_test', { path: '/test', count: 5 })
 
-        expect(mockHandler).toHaveBeenCalledWith({ path: '/test', count: 5 })
+        expect(mockHandler).toHaveBeenCalledWith({ path: '/test', count: 5 }, undefined)
       })
 
       it('should throw for non-existent tool', async () => {

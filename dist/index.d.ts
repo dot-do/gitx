@@ -146,6 +146,36 @@ export { PACK_SIGNATURE, PACK_VERSION, PackObjectType, packObjectTypeToString, s
  */
 export { PACK_INDEX_SIGNATURE, PACK_INDEX_MAGIC, PACK_INDEX_VERSION, LARGE_OFFSET_THRESHOLD, parsePackIndex, createPackIndex, lookupObject, verifyPackIndex, serializePackIndex, getFanoutRange, calculateCRC32, binarySearchObjectId, binarySearchSha, parseFanoutTable, readPackOffset, type PackIndexEntry, type PackIndex, type PackIndexLookupResult, type CreatePackIndexOptions, type PackedObject, } from './pack/index';
 /**
+ * Delta base cache for pack file operations.
+ *
+ * @description
+ * LRU cache for delta base objects to accelerate pack unpacking.
+ * Caches resolved base objects to avoid repeated decompression
+ * during delta chain processing.
+ *
+ * @example
+ * ```typescript
+ * import { DeltaBaseCache, createDefaultDeltaBaseCache } from 'gitx.do'
+ *
+ * // Create cache with Git's default 96MB limit
+ * const cache = createDefaultDeltaBaseCache()
+ *
+ * // Cache a resolved base object
+ * cache.setByOffset(1024, {
+ *   type: PackObjectType.OBJ_BLOB,
+ *   data: blobData,
+ *   size: blobData.length
+ * })
+ *
+ * // Retrieve cached base for delta application
+ * const base = cache.getByOffset(1024)
+ * if (base) {
+ *   const target = applyDelta(base.data, deltaData)
+ * }
+ * ```
+ */
+export { DeltaBaseCache, createDefaultDeltaBaseCache, createSmallDeltaBaseCache, createLargeDeltaBaseCache, type DeltaBaseCacheEntry, type DeltaBaseCacheOptions, type DeltaBaseCacheStats, type CacheKeyType, } from './pack/delta-base-cache';
+/**
  * Merge operations.
  *
  * @description
@@ -335,6 +365,34 @@ export { handleInfoRefs, handleUploadPack, handleReceivePack, formatRefAdvertise
  */
 export { encodePktLine, decodePktLine, encodeFlushPkt, encodeDelimPkt, pktLineStream, FLUSH_PKT, DELIM_PKT, MAX_PKT_LINE_DATA, } from './wire/pkt-line';
 /**
+ * Credential helper support.
+ *
+ * @description
+ * Functions for credential helper integration including:
+ * - Credential serialization/parsing
+ * - Helper protocol support (fill, approve, reject)
+ * - In-memory credential caching
+ * - Git config parsing
+ *
+ * @example
+ * ```typescript
+ * import {
+ *   CredentialHelper,
+ *   fillCredentials,
+ *   parseGitCredentialConfig
+ * } from 'gitx.do'
+ *
+ * const helper = new CredentialHelper({ helpers: ['store', 'cache'] })
+ * const result = await helper.fill('https://github.com/user/repo.git')
+ *
+ * if (result.found) {
+ *   // Use result.credential for authentication
+ *   await helper.approve(result.credential)
+ * }
+ * ```
+ */
+export { CredentialHelper, CredentialCache, serializeCredential, parseCredential, parseUrlToCredential, parseGitCredentialConfig, createCredentialHelperFromConfig, fillCredentials, approveCredentials, rejectCredentials, KNOWN_HELPERS, DEFAULT_HELPER_TIMEOUT, type Credential, type CredentialProtocol, type CredentialOperation, type CredentialHelperConfig, type CredentialUrlConfig, type CredentialFillResult, type CredentialActionResult, type CredentialHelperExecutor, type CredentialHelperExecuteResult, } from './wire/credential-helper';
+/**
  * R2 pack storage.
  *
  * @description
@@ -425,4 +483,36 @@ export { TierMigrator, AccessTracker, MigrationError, MigrationRollback, Concurr
  * ```
  */
 export { TieredReader, TieredObjectStoreStub, type StoredObject, type TierConfig, type TieredStorageConfig, type ReadResult, type TieredObjectStore, type HotTierBackend, type WarmTierBackend, type ColdTierBackend, } from './tiered/read-path';
+/**
+ * FSMonitor - File system monitoring integration.
+ *
+ * @description
+ * Provides file system monitoring integration for faster git status operations:
+ * - Integration with OS file system monitoring APIs (fsevents/inotify)
+ * - Support for core.fsmonitor configuration
+ * - Cache file system state for faster status checks
+ * - Hook into watchman or built-in fsevents
+ * - Reduce stat() calls on large repositories
+ *
+ * @example
+ * ```typescript
+ * import { FSMonitor, createFSMonitor, readFSMonitorConfig } from 'gitx.do'
+ *
+ * // Create and start a monitor
+ * const monitor = await createFSMonitor('/path/to/repo', {
+ *   hookPath: true, // Use built-in monitoring
+ *   refreshIntervalMs: 1000
+ * })
+ *
+ * // Check if a file has changed
+ * const hasChanges = await monitor.hasFileChanged('src/main.ts')
+ *
+ * // Get all changed files since last refresh
+ * const changedFiles = await monitor.getChangedFiles()
+ *
+ * // When done
+ * await monitor.stop()
+ * ```
+ */
+export { FSMonitor, FSMonitorError, createFSMonitor, readFSMonitorConfig, writeFSMonitorConfig, parseFSMonitorConfigFromGitConfig, queryStatusOptimized, createOptimizedChecker, type FSMonitorHookVersion, type FSMonitorProvider, type FSMonitorConfig, type FSMonitorEvent, type FSMonitorCacheEntry, type FSMonitorCache, type FSMonitorState, type FSMonitorConfigReader, type FSMonitorErrorCode, } from './core/fsmonitor';
 //# sourceMappingURL=index.d.ts.map

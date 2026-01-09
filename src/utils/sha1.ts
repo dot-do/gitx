@@ -105,7 +105,7 @@ export function sha1(data: Uint8Array): Uint8Array {
 
     // Extend the sixteen 32-bit words into eighty 32-bit words
     for (let i = 16; i < 80; i++) {
-      w[i] = rotl(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1)
+      w[i] = rotl(w[i - 3]! ^ w[i - 8]! ^ w[i - 14]! ^ w[i - 16]!, 1)
     }
 
     // Initialize working variables
@@ -137,7 +137,7 @@ export function sha1(data: Uint8Array): Uint8Array {
         k = 0xca62c1d6
       }
 
-      const temp = (rotl(a, 5) + f + e + k + w[i]) >>> 0
+      const temp = (rotl(a, 5) + f + e + k + w[i]!) >>> 0
       e = d
       d = c
       c = rotl(b, 30)
@@ -191,7 +191,7 @@ export function sha1Hex(data: Uint8Array): string {
   const hash = sha1(data)
   let hex = ''
   for (let i = 0; i < hash.length; i++) {
-    hex += hash[i].toString(16).padStart(2, '0')
+    hex += hash[i]!.toString(16).padStart(2, '0')
   }
   return hex
 }
@@ -293,15 +293,15 @@ function processChunk(
 
   // Extend the sixteen 32-bit words into eighty 32-bit words
   for (let i = 16; i < 80; i++) {
-    w[i] = rotl(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1)
+    w[i] = rotl(w[i - 3]! ^ w[i - 8]! ^ w[i - 14]! ^ w[i - 16]!, 1)
   }
 
   // Initialize working variables
-  let a = h[0]
-  let b = h[1]
-  let c = h[2]
-  let d = h[3]
-  let e = h[4]
+  let a = h[0]!
+  let b = h[1]!
+  let c = h[2]!
+  let d = h[3]!
+  let e = h[4]!
 
   // Main loop - 80 rounds
   for (let i = 0; i < 80; i++) {
@@ -309,19 +309,19 @@ function processChunk(
 
     if (i < 20) {
       f = (b & c) | (~b & d)
-      k = SHA1_K[0]
+      k = SHA1_K[0]!
     } else if (i < 40) {
       f = b ^ c ^ d
-      k = SHA1_K[1]
+      k = SHA1_K[1]!
     } else if (i < 60) {
       f = (b & c) | (b & d) | (c & d)
-      k = SHA1_K[2]
+      k = SHA1_K[2]!
     } else {
       f = b ^ c ^ d
-      k = SHA1_K[3]
+      k = SHA1_K[3]!
     }
 
-    const temp = (rotl(a, 5) + f + e + k + w[i]) >>> 0
+    const temp = (rotl(a, 5) + f + e + k + w[i]!) >>> 0
     e = d
     d = c
     c = rotl(b, 30)
@@ -330,11 +330,11 @@ function processChunk(
   }
 
   // Add this chunk's hash to result so far
-  h[0] = (h[0] + a) >>> 0
-  h[1] = (h[1] + b) >>> 0
-  h[2] = (h[2] + c) >>> 0
-  h[3] = (h[3] + d) >>> 0
-  h[4] = (h[4] + e) >>> 0
+  h[0] = (h[0]! + a) >>> 0
+  h[1] = (h[1]! + b) >>> 0
+  h[2] = (h[2]! + c) >>> 0
+  h[3] = (h[3]! + d) >>> 0
+  h[4] = (h[4]! + e) >>> 0
 }
 
 /**
@@ -512,11 +512,11 @@ export class StreamingSHA1 {
       // Return cached result
       const result = new Uint8Array(20)
       const resultView = new DataView(result.buffer)
-      resultView.setUint32(0, this.h[0], false)
-      resultView.setUint32(4, this.h[1], false)
-      resultView.setUint32(8, this.h[2], false)
-      resultView.setUint32(12, this.h[3], false)
-      resultView.setUint32(16, this.h[4], false)
+      resultView.setUint32(0, this.h[0]!, false)
+      resultView.setUint32(4, this.h[1]!, false)
+      resultView.setUint32(8, this.h[2]!, false)
+      resultView.setUint32(12, this.h[3]!, false)
+      resultView.setUint32(16, this.h[4]!, false)
       return result
     }
 
@@ -549,11 +549,11 @@ export class StreamingSHA1 {
     // Produce the final hash value (big-endian)
     const result = new Uint8Array(20)
     const resultView = new DataView(result.buffer)
-    resultView.setUint32(0, this.h[0], false)
-    resultView.setUint32(4, this.h[1], false)
-    resultView.setUint32(8, this.h[2], false)
-    resultView.setUint32(12, this.h[3], false)
-    resultView.setUint32(16, this.h[4], false)
+    resultView.setUint32(0, this.h[0]!, false)
+    resultView.setUint32(4, this.h[1]!, false)
+    resultView.setUint32(8, this.h[2]!, false)
+    resultView.setUint32(12, this.h[3]!, false)
+    resultView.setUint32(16, this.h[4]!, false)
 
     return result
   }
@@ -578,7 +578,7 @@ export class StreamingSHA1 {
     const hash = this.digest()
     let hex = ''
     for (let i = 0; i < hash.length; i++) {
-      hex += hash[i].toString(16).padStart(2, '0')
+      hex += hash[i]!.toString(16).padStart(2, '0')
     }
     return hex
   }

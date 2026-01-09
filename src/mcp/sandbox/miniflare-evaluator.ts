@@ -133,10 +133,11 @@ export async function evaluateWithMiniflare(
       compatibilityDate: '2024-01-01'
     })
 
+    let timeoutId: ReturnType<typeof setTimeout> | undefined
     try {
-      // Create a timeout promise
+      // Create a timeout promise with clearable timer
       const timeoutPromise = new Promise<never>((_, reject) => {
-        setTimeout(() => reject(new Error('timeout exceeded')), timeout)
+        timeoutId = setTimeout(() => reject(new Error('timeout exceeded')), timeout)
       })
 
       // Race the fetch against the timeout
@@ -155,6 +156,10 @@ export async function evaluateWithMiniflare(
         duration: result.duration
       }
     } finally {
+      // Clear timeout to prevent timer leak
+      if (timeoutId !== undefined) {
+        clearTimeout(timeoutId)
+      }
       await mf.dispose()
     }
   } catch (error) {

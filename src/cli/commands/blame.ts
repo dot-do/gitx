@@ -569,7 +569,7 @@ export async function getBlame(
   }))
 
   // Track rename history
-  let currentPath = filePath
+  const currentPath = filePath
   let originalPathFound: string | undefined
 
   // Walk through commit history to attribute lines

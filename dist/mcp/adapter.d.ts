@@ -44,7 +44,7 @@
  *   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
  * )
  */
-import { type MCPToolResult } from './tools';
+import { type MCPToolResult, type ToolContext, type RepositoryContext } from './tools';
 /**
  * JSON-RPC 2.0 error codes and MCP-specific error codes.
  *
@@ -273,8 +273,8 @@ export interface MCPToolInfo {
         properties?: Record<string, unknown>;
         required?: string[];
     };
-    /** Async function that executes the tool */
-    handler: (params: Record<string, unknown>) => Promise<MCPToolResult>;
+    /** Async function that executes the tool (receives context via DI) */
+    handler: (params: Record<string, unknown>, context?: ToolContext) => Promise<MCPToolResult>;
 }
 /**
  * Resource information for registration.
@@ -413,6 +413,8 @@ export declare class MCPAdapter {
     private resources;
     /** @internal */
     private prompts;
+    /** @internal Repository context for dependency injection */
+    private repositoryContext;
     /**
      * Create a new MCP adapter instance.
      *
@@ -426,6 +428,30 @@ export declare class MCPAdapter {
      * })
      */
     constructor(config?: MCPServerConfig);
+    /**
+     * Set the repository context for tool operations.
+     *
+     * @description
+     * Sets the repository context that will be passed to tool handlers
+     * via dependency injection. This enables thread-safe tool execution
+     * without relying on global state.
+     *
+     * @param ctx - The repository context to use, or null to clear it
+     *
+     * @example
+     * adapter.setRepositoryContext({
+     *   objectStore: myObjectStore,
+     *   refStore: myRefStore,
+     *   index: myIndex
+     * })
+     */
+    setRepositoryContext(ctx: RepositoryContext | null): void;
+    /**
+     * Get the current repository context.
+     *
+     * @returns The current repository context, or null if not set
+     */
+    getRepositoryContext(): RepositoryContext | null;
     /**
      * Get the server configuration.
      *

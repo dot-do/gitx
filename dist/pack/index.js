@@ -314,7 +314,9 @@ export function createPackIndex(optionsOrPackData, legacyEntries) {
     }
     else {
         // Extract object info from packfile if available (attached by test helpers)
-        const objectInfo = packData?.__objectInfo;
+        // Uses type assertion because __objectInfo is a test-only property
+        const packDataWithInfo = packData;
+        const objectInfo = packDataWithInfo?.__objectInfo;
         // Build entries from object info or empty if none
         entries = [];
         if (objectInfo) {

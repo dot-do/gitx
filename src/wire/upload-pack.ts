@@ -40,6 +40,12 @@
 import type { ObjectType } from '../types/objects'
 import { encodePktLine, FLUSH_PKT } from './pkt-line'
 import * as pako from 'pako'
+import {
+  parseFilterSpec,
+  shouldFilterObject,
+  validateFilterSpec,
+  type FilterSpec
+} from './partial-clone'
 
 // ============================================================================
 // Types and Interfaces
@@ -165,6 +171,8 @@ export interface UploadPackSession {
   negotiationComplete: boolean
   /** Whether this is a stateless request (HTTP protocol) */
   stateless: boolean
+  /** Filter specification for partial clone */
+  filterSpec?: string
 }
 
 /**
@@ -236,6 +244,8 @@ export interface PackfileOptions {
   maxDeltaDepth?: number
   /** Window size for delta compression algorithm */
   deltaWindowSize?: number
+  /** Filter specification for partial clone (e.g., 'blob:none', 'blob:limit=1m') */
+  filterSpec?: string
 }
 
 /**
@@ -252,6 +262,10 @@ export interface PackfileResult {
   objectCount: number
   /** List of object SHAs included in the pack */
   includedObjects: string[]
+  /** Number of objects filtered out (for partial clone) */
+  filteredCount?: number
+  /** List of object SHAs that were filtered out */
+  filteredObjects?: string[]
 }
 
 /**
@@ -261,6 +275,12 @@ export interface PackfileResult {
  * Defines the methods required from an object store to support
  * upload-pack operations. Implementations typically wrap a Git
  * object database or similar storage.
+ *
+ * This interface is also exported as `UploadPackObjectStore` from
+ * `types/interfaces.ts` for consistency with the consolidated
+ * interface definitions.
+ *
+ * @see UploadPackObjectStore in types/interfaces.ts
  *
  * @example
  * ```typescript
@@ -1231,14 +1251,34 @@ export async function generatePackfile(
     onProgress(`Counting objects: ${objectShas.length}, done.`)
   }
 
-  // Gather object data
+  // Parse filter specification if provided
+  let filter: FilterSpec | undefined
+  if (options?.filterSpec) {
+    const validation = validateFilterSpec(options.filterSpec)
+    if (validation.valid) {
+      filter = parseFilterSpec(options.filterSpec)
+    }
+  }
+
+  // Gather object data, applying filter if specified
   const objects: Array<{ sha: string; type: ObjectType; data: Uint8Array }> = []
+  const filteredObjects: string[] = []
 
   for (const sha of objectShas) {
     const obj = await store.getObject(sha)
     if (obj) {
-      objects.push({ sha, type: obj.type, data: obj.data })
+      // Apply filter if specified
+      if (filter && shouldFilterObject(filter, obj.type, obj.data.length)) {
+        filteredObjects.push(sha)
+      } else {
+        objects.push({ sha, type: obj.type, data: obj.data })
+      }
     }
+  }
+
+  // Report filtering progress if objects were filtered
+  if (onProgress && filteredObjects.length > 0) {
+    onProgress(`Filtering objects: ${filteredObjects.length} filtered out`)
   }
 
   // Report compression progress
@@ -1256,7 +1296,9 @@ export async function generatePackfile(
   return {
     packfile,
     objectCount: objects.length,
-    includedObjects: objectShas
+    includedObjects: objects.map(o => o.sha),
+    filteredCount: filteredObjects.length > 0 ? filteredObjects.length : undefined,
+    filteredObjects: filteredObjects.length > 0 ? filteredObjects : undefined
   }
 }
 
@@ -1474,6 +1516,7 @@ export async function handleFetch(
   let depth: number | undefined
   let done = false
   let sideBand = false
+  let filterSpec: string | undefined
 
   // Parse request
   for (const line of lines) {
@@ -1495,6 +1538,10 @@ export async function handleFetch(
       shallowLines.push(trimmed)
     } else if (trimmed.startsWith('deepen ')) {
       depth = parseInt(trimmed.slice(7), 10)
+    } else if (trimmed.startsWith('filter ')) {
+      // Parse filter specification for partial clone
+      filterSpec = trimmed.slice(7).trim()
+      session.filterSpec = filterSpec
     } else if (trimmed === 'done') {
       done = true
     }
@@ -1533,7 +1580,8 @@ export async function handleFetch(
       {
         onProgress: sideBand ? undefined : undefined,
         thinPack: session.capabilities.thinPack,
-        clientHasObjects: session.commonAncestors
+        clientHasObjects: session.commonAncestors,
+        filterSpec: session.filterSpec
       }
     )
 

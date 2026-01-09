@@ -576,8 +576,9 @@ describe('Tree Diff Algorithm', () => {
     })
 
     it('should detect rename with modifications (similar content)', async () => {
-      const oldContent = createBlobContent('original file content here')
-      const newContent = createBlobContent('original file content here with changes')
+      // Use multi-line content for better similarity detection
+      const oldContent = createBlobContent('line one\nline two\noriginal content\nline four\nline five')
+      const newContent = createBlobContent('line one\nline two\nmodified content\nline four\nline five')
       const oldTree = createMockTree([
         createTreeEntry('old-name.txt', sampleBlobSha)
       ])
@@ -702,8 +703,10 @@ describe('Tree Diff Algorithm', () => {
     })
 
     it('should respect similarity threshold option', async () => {
-      const oldContent = createBlobContent('AAAAAAAAAA')
-      const newContent = createBlobContent('AAAAAABBBB') // 60% similar
+      // Use multi-line content for proper line-based similarity detection
+      // 4 out of 5 lines are the same = 80% similar
+      const oldContent = createBlobContent('line one\nline two\nline three\nline four\nline five')
+      const newContent = createBlobContent('line one\nline two\nchanged line\nline four\nline five')
       const oldTree = createMockTree([
         createTreeEntry('old.txt', sampleBlobSha)
       ])
@@ -721,14 +724,14 @@ describe('Tree Diff Algorithm', () => {
       ])
       store = createMockStore(trees, blobs)
 
-      // With high threshold, should not detect rename
+      // With very high threshold (90%), should not detect rename (80% < 90%)
       const highThresholdResult = await diffTrees(store, sampleTreeSha, sampleTreeSha2, {
         detectRenames: true,
         similarityThreshold: 90
       })
       expect(highThresholdResult.entries.some(e => e.status === DiffStatus.RENAMED)).toBe(false)
 
-      // With low threshold, should detect rename
+      // With lower threshold (50%), should detect rename (80% >= 50%)
       const lowThresholdResult = await diffTrees(store, sampleTreeSha, sampleTreeSha2, {
         detectRenames: true,
         similarityThreshold: 50
@@ -1189,8 +1192,9 @@ describe('Tree Diff Algorithm', () => {
     })
 
     it('should return partial similarity for similar content', async () => {
-      const content1 = createBlobContent('AAAAABBBBB')
-      const content2 = createBlobContent('AAAAACCCCC')
+      // Use multi-line content for proper line-based similarity
+      const content1 = createBlobContent('line one\nline two\noriginal line\nline four\nline five')
+      const content2 = createBlobContent('line one\nline two\nchanged line\nline four\nline five')
       const blobs = new Map<string, Uint8Array>([
         [sampleBlobSha, content1],
         [sampleBlobSha2, content2]

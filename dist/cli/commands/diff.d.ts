@@ -26,6 +26,16 @@
  */
 import type { CommandContext } from '../index';
 /**
+ * Diff algorithm type.
+ *
+ * @description Specifies which diff algorithm to use for computing changes.
+ *
+ * @property 'myers' - Myers algorithm (default) - O(ND) time, good for most cases
+ * @property 'patience' - Patience algorithm - better for code with many repeated lines
+ * @property 'histogram' - Histogram algorithm - enhanced patience with occurrence counting
+ */
+export type DiffAlgorithm = 'myers' | 'patience' | 'histogram';
+/**
  * Options for the diff command.
  *
  * @description Configuration options that control diff behavior and output format.
@@ -37,6 +47,14 @@ import type { CommandContext } from '../index';
  * @property wordDiff - Enable word-level diff highlighting
  * @property format - Output format: 'unified' (default) or 'raw'
  * @property commit - Specific commit to compare against
+ * @property algorithm - Diff algorithm: 'myers' (default), 'patience', or 'histogram'
+ * @property patience - Shorthand for algorithm: 'patience'
+ * @property histogram - Shorthand for algorithm: 'histogram'
+ * @property findRenames - Enable rename detection (can be boolean or threshold number)
+ * @property findCopies - Enable copy detection (can be boolean or threshold number)
+ * @property M - Similarity threshold for rename detection (0-100, shorthand for -M<n>)
+ * @property C - Similarity threshold for copy detection (0-100, shorthand for -C<n>)
+ * @property breakRewrites - Break complete rewrites into delete/add pairs (-B flag)
  */
 export interface DiffOptions {
     /** Show staged changes (index vs HEAD) */
@@ -53,6 +71,28 @@ export interface DiffOptions {
     format?: 'unified' | 'raw';
     /** Commit to compare against */
     commit?: string;
+    /** Diff algorithm to use */
+    algorithm?: DiffAlgorithm;
+    /** Use patience diff algorithm (shorthand for algorithm: 'patience') */
+    patience?: boolean;
+    /** Use histogram diff algorithm (shorthand for algorithm: 'histogram') */
+    histogram?: boolean;
+    /** Enable rename detection (-M flag). Can be true or a threshold percentage. */
+    findRenames?: boolean | number;
+    /** Enable copy detection (-C flag). Can be true or a threshold percentage. */
+    findCopies?: boolean | number;
+    /** Similarity threshold for rename detection (0-100) */
+    M?: number;
+    /** Similarity threshold for copy detection (0-100) */
+    C?: number;
+    /** Break complete rewrites into separate delete/add pairs (-B flag) */
+    breakRewrites?: boolean | number;
+    /** Threshold for breaking rewrites (0-100) */
+    B?: number;
+    /** Ignore whitespace changes when computing similarity */
+    ignoreWhitespace?: boolean;
+    /** Shorthand for ignoreWhitespace */
+    w?: boolean;
 }
 /**
  * A single file entry in a diff result.
@@ -305,12 +345,15 @@ export declare function getFileDiff(repoPath: string, filePath: string, options?
  *
  * @description Uses the Myers diff algorithm (via LCS) to compute the
  * minimal edit distance between two content strings and returns the
- * result as unified diff hunks.
+ * result as unified diff hunks. Can optionally use histogram or patience
+ * algorithms for better results with files containing many repeated sections.
  *
  * @param oldContent - Original content string
  * @param newContent - New content string
  * @param options - Diff options
  * @param options.context - Number of context lines (default: 3)
+ * @param options.algorithm - Diff algorithm: 'myers' (default), 'patience', or 'histogram'
+ * @param options.histogram - Shorthand for algorithm: 'histogram'
  * @returns Array of DiffHunk objects representing the changes
  *
  * @example
@@ -318,10 +361,65 @@ export declare function getFileDiff(repoPath: string, filePath: string, options?
  *   'line1\nline2\nline3',
  *   'line1\nmodified\nline3'
  * )
+ *
+ * @example
+ * // Using histogram algorithm for better results with repeated sections
+ * const hunks = computeUnifiedDiff(oldContent, newContent, { histogram: true })
+ *
+ * @example
+ * // Using patience algorithm for better anchoring on unique lines
+ * const hunks = computeUnifiedDiff(oldContent, newContent, { patience: true })
  */
 export declare function computeUnifiedDiff(oldContent: string, newContent: string, options?: {
     context?: number;
+    algorithm?: DiffAlgorithm;
+    patience?: boolean;
+    histogram?: boolean;
 }): DiffHunk[];
+interface DiffOp {
+    type: 'context' | 'addition' | 'deletion';
+    oldLineNo?: number;
+    newLineNo?: number;
+    content: string;
+}
+/**
+ * Compute histogram diff between two line arrays.
+ *
+ * @description The histogram diff algorithm is an enhanced version of patience
+ * diff that uses occurrence counting to find optimal anchors. It performs better
+ * than standard LCS on files with many repeated sections (like code with boilerplate).
+ *
+ * Algorithm:
+ * 1. Build histogram of line occurrences in both files
+ * 2. Find low-occurrence common lines as anchors
+ * 3. Match anchors between files
+ * 4. Recursively apply algorithm to regions between anchors
+ * 5. Fall back to LCS for regions without anchors
+ *
+ * @param oldLines - Lines from old content
+ * @param newLines - Lines from new content
+ * @returns Array of DiffOp operations
+ *
+ * @example
+ * const diff = computeHistogramDiff(oldLines, newLines)
+ */
+export declare function computeHistogramDiff(oldLines: string[], newLines: string[]): DiffOp[];
+/**
+ * Compute patience diff between two line arrays.
+ *
+ * @description The patience diff algorithm finds unique common lines between
+ * the two files and uses them as anchors. It then recursively applies the
+ * algorithm to regions between anchors. This produces more human-readable
+ * diffs for code with structural changes.
+ *
+ * @param oldLines - Lines from old content
+ * @param newLines - Lines from new content
+ * @returns Array of DiffOp operations
+ *
+ * @example
+ * const diff = computePatienceDiff(oldLines, newLines)
+ */
+export declare function computePatienceDiff(oldLines: string[], newLines: string[]): DiffOp[];
 /**
  * Compute word-level diff within a line.
  *
@@ -461,4 +559,5 @@ export declare function formatModeChange(oldMode: string, newMode: string): stri
  * formatBinaryIndicator('image.png') // Returns 'Binary files differ: image.png'
  */
 export declare function formatBinaryIndicator(filePath: string): string;
+export {};
 //# sourceMappingURL=diff.d.ts.map

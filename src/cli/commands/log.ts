@@ -46,6 +46,9 @@ import { parseCommit } from '../../types/objects'
  * @property since - Show commits after this date
  * @property until - Show commits before this date
  * @property path - Show only commits affecting this path
+ * @property patch - Show diff for each commit (-p flag)
+ * @property patience - Use patience diff algorithm for better readable diffs
+ * @property histogram - Use histogram diff algorithm
  */
 export interface LogOptions {
   /** Limit number of commits */
@@ -66,6 +69,12 @@ export interface LogOptions {
   until?: string
   /** Filter by file path */
   path?: string
+  /** Show diff for each commit (-p flag) */
+  patch?: boolean
+  /** Use patience diff algorithm for better readable diffs */
+  patience?: boolean
+  /** Use histogram diff algorithm */
+  histogram?: boolean
 }
 
 /**
@@ -178,7 +187,7 @@ export async function getLog(
   }
 
   // Get starting refs
-  let startShas: string[] = []
+  const startShas: string[] = []
 
   if (all) {
     // Get all refs

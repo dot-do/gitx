@@ -137,9 +137,9 @@ export interface CommitRange {
   /** Head commit SHA */
   headCommit: string
   /** Base branch name (if applicable) */
-  baseBranch?: string
+  baseBranch?: string | undefined
   /** Head branch name (if applicable) */
-  headBranch?: string
+  headBranch?: string | undefined
   /** Number of commits in range */
   commitCount: number
 }
@@ -285,7 +285,23 @@ function parseDiffLines(diff: string): { oldLines: string[]; newLines: string[];
  * // gitx review --split main feature/auth
  * // gitx review --interactive
  */
-export async function reviewCommand(_ctx: CommandContext): Promise<void> {
+export async function reviewCommand(ctx: CommandContext): Promise<void> {
+  const { options, stdout } = ctx
+
+  // Handle --help
+  if (options.help) {
+    stdout('Usage: gitx review [base] [head] [options]')
+    stdout('')
+    stdout('Options:')
+    stdout('  --split        Show side-by-side diff view')
+    stdout('  --interactive  Enable interactive mode')
+    stdout('')
+    stdout('Examples:')
+    stdout('  gitx review main..feature/auth')
+    stdout('  gitx review --split main feature/auth')
+    return
+  }
+
   throw new Error('Not implemented')
 }
 

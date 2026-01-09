@@ -702,12 +702,13 @@ export async function uploadPreview(
           body: html,
           signal: controller.signal,
         })
-      } catch (err: any) {
-        if (err.name === 'AbortError') {
+      } catch (err: unknown) {
+        const errorObj = err as Error
+        if (errorObj.name === 'AbortError') {
           throw new Error('Request timed out')
         }
         // Wrap network errors with a better message
-        const message = err?.message || String(err)
+        const message = errorObj?.message || String(err)
 
         // Try to infer error type from endpoint URL for better error messages
         // This helps in testing scenarios where mock servers may be unreachable

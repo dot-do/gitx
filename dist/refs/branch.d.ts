@@ -260,9 +260,6 @@ export type BranchErrorCode = 'NOT_FOUND' | 'ALREADY_EXISTS' | 'INVALID_NAME' | 
  * Provides a comprehensive API for branch management. Uses RefStorage
  * internally for ref manipulation.
  *
- * Note: Many methods are currently stubs (TODO) and will throw 'Not implemented'.
- * These will be implemented in the GREEN phase of TDD development.
- *
  * @example
  * ```typescript
  * const manager = new BranchManager(refStorage)
@@ -281,6 +278,9 @@ export type BranchErrorCode = 'NOT_FOUND' | 'ALREADY_EXISTS' | 'INVALID_NAME' | 
  * ```
  */
 export declare class BranchManager {
+    private storage;
+    /** Storage for tracking information (simulated config) */
+    private trackingInfo;
     /**
      * Create a new BranchManager.
      *
@@ -313,7 +313,7 @@ export declare class BranchManager {
      * const branch = await manager.createBranch('main', { force: true, startPoint: 'HEAD' })
      * ```
      */
-    createBranch(_name: string, _options?: CreateBranchOptions): Promise<Branch>;
+    createBranch(name: string, options?: CreateBranchOptions): Promise<Branch>;
     /**
      * Delete a branch.
      *
@@ -335,7 +335,7 @@ export declare class BranchManager {
      * await manager.deleteBranch('experiment', { force: true })
      * ```
      */
-    deleteBranch(_name: string, _options?: DeleteBranchOptions): Promise<void>;
+    deleteBranch(name: string, options?: DeleteBranchOptions): Promise<void>;
     /**
      * Rename a branch.
      *
@@ -356,7 +356,7 @@ export declare class BranchManager {
      * const branch = await manager.renameBranch('old-name', 'new-name')
      * ```
      */
-    renameBranch(_oldName: string, _newName: string, _options?: RenameBranchOptions): Promise<Branch>;
+    renameBranch(oldName: string, newName: string, options?: RenameBranchOptions): Promise<Branch>;
     /**
      * List all branches.
      *
@@ -379,7 +379,7 @@ export declare class BranchManager {
      * const merged = await manager.listBranches({ mergedInto: 'main' })
      * ```
      */
-    listBranches(_options?: ListBranchesOptions): Promise<Branch[]>;
+    listBranches(options?: ListBranchesOptions): Promise<Branch[]>;
     /**
      * Get the current branch.
      *
@@ -416,7 +416,7 @@ export declare class BranchManager {
      * }
      * ```
      */
-    getBranch(_name: string): Promise<Branch | null>;
+    getBranch(name: string): Promise<Branch | null>;
     /**
      * Check if a branch exists.
      *
@@ -433,7 +433,7 @@ export declare class BranchManager {
      * }
      * ```
      */
-    branchExists(_name: string): Promise<boolean>;
+    branchExists(name: string): Promise<boolean>;
     /**
      * Set upstream branch for tracking.
      *
@@ -456,7 +456,7 @@ export declare class BranchManager {
      * await manager.setUpstream('feature', { unset: true })
      * ```
      */
-    setUpstream(_branchName: string, _options: SetUpstreamOptions): Promise<void>;
+    setUpstream(branchName: string, options: SetUpstreamOptions): Promise<void>;
     /**
      * Get tracking info for a branch.
      *
@@ -474,7 +474,7 @@ export declare class BranchManager {
      * }
      * ```
      */
-    getTrackingInfo(_branchName: string): Promise<BranchTrackingInfo | null>;
+    getTrackingInfo(branchName: string): Promise<BranchTrackingInfo | null>;
     /**
      * Check if a branch is fully merged into another branch.
      *
@@ -492,7 +492,7 @@ export declare class BranchManager {
      * }
      * ```
      */
-    isMerged(_branchName: string, _into?: string): Promise<boolean>;
+    isMerged(branchName: string, into?: string): Promise<boolean>;
     /**
      * Force delete an unmerged branch.
      *
@@ -509,7 +509,7 @@ export declare class BranchManager {
      * await manager.forceDeleteBranch('abandoned-feature')
      * ```
      */
-    forceDeleteBranch(_name: string): Promise<void>;
+    forceDeleteBranch(name: string): Promise<void>;
 }
 /**
  * Validate a branch name according to Git rules.
@@ -517,8 +517,6 @@ export declare class BranchManager {
  * @description
  * Checks if a branch name is valid and returns detailed validation results
  * including the normalized form of the name.
- *
- * Note: This is a stub implementation. Full validation will be added in GREEN phase.
  *
  * @param name - Branch name to validate
  * @returns Validation result with valid flag, error message, and normalized name
@@ -535,7 +533,7 @@ export declare class BranchManager {
  * }
  * ```
  */
-export declare function validateBranchName(_name: string): BranchValidationResult;
+export declare function validateBranchName(name: string): BranchValidationResult;
 /**
  * Check if a string is a valid branch name.
  *
@@ -552,7 +550,7 @@ export declare function validateBranchName(_name: string): BranchValidationResul
  * }
  * ```
  */
-export declare function isValidBranchName(_name: string): boolean;
+export declare function isValidBranchName(name: string): boolean;
 /**
  * Normalize a branch name.
  *
@@ -568,7 +566,7 @@ export declare function isValidBranchName(_name: string): boolean;
  * normalizeBranchName('main')              // 'main'
  * ```
  */
-export declare function normalizeBranchName(_name: string): string;
+export declare function normalizeBranchName(name: string): string;
 /**
  * Get the full ref name for a branch.
  *
@@ -584,7 +582,7 @@ export declare function normalizeBranchName(_name: string): string;
  * getBranchRefName('refs/heads/main') // 'refs/heads/main'
  * ```
  */
-export declare function getBranchRefName(_name: string): string;
+export declare function getBranchRefName(name: string): string;
 /**
  * Create a new branch.
  *
@@ -601,7 +599,7 @@ export declare function getBranchRefName(_name: string): string;
  * const branch = await createBranch(storage, 'feature', { startPoint: 'main' })
  * ```
  */
-export declare function createBranch(_storage: RefStorage, _name: string, _options?: CreateBranchOptions): Promise<Branch>;
+export declare function createBranch(storage: RefStorage, name: string, options?: CreateBranchOptions): Promise<Branch>;
 /**
  * Delete a branch.
  *
@@ -617,7 +615,7 @@ export declare function createBranch(_storage: RefStorage, _name: string, _optio
  * await deleteBranch(storage, 'feature', { force: true })
  * ```
  */
-export declare function deleteBranch(_storage: RefStorage, _name: string, _options?: DeleteBranchOptions): Promise<void>;
+export declare function deleteBranch(storage: RefStorage, name: string, options?: DeleteBranchOptions): Promise<void>;
 /**
  * Rename a branch.
  *
@@ -635,7 +633,7 @@ export declare function deleteBranch(_storage: RefStorage, _name: string, _optio
  * const branch = await renameBranch(storage, 'old', 'new')
  * ```
  */
-export declare function renameBranch(_storage: RefStorage, _oldName: string, _newName: string, _options?: RenameBranchOptions): Promise<Branch>;
+export declare function renameBranch(storage: RefStorage, oldName: string, newName: string, options?: RenameBranchOptions): Promise<Branch>;
 /**
  * List all branches.
  *
@@ -651,7 +649,7 @@ export declare function renameBranch(_storage: RefStorage, _oldName: string, _ne
  * const branches = await listBranches(storage, { includeRemotes: true })
  * ```
  */
-export declare function listBranches(_storage: RefStorage, _options?: ListBranchesOptions): Promise<Branch[]>;
+export declare function listBranches(storage: RefStorage, options?: ListBranchesOptions): Promise<Branch[]>;
 /**
  * Get the current branch.
  *
@@ -666,5 +664,5 @@ export declare function listBranches(_storage: RefStorage, _options?: ListBranch
  * const current = await getCurrentBranch(storage)
  * ```
  */
-export declare function getCurrentBranch(_storage: RefStorage): Promise<Branch | null>;
+export declare function getCurrentBranch(storage: RefStorage): Promise<Branch | null>;
 //# sourceMappingURL=branch.d.ts.map

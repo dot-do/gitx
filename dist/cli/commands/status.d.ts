@@ -32,6 +32,7 @@
  * // ?? untracked-file.txt
  */
 import type { CommandContext } from '../index';
+import { type FSMonitor } from '../../core/fsmonitor';
 /**
  * Options for the status command.
  *
@@ -40,12 +41,15 @@ import type { CommandContext } from '../index';
  *
  * @property short - Show output in short format (two-character status codes)
  * @property branch - Show only branch information (with short format)
+ * @property useFsmonitor - Use fsmonitor for faster status (if configured)
  */
 export interface StatusOptions {
     /** Show output in short format */
     short?: boolean;
     /** Show only branch info */
     branch?: boolean;
+    /** Use fsmonitor for faster status checks */
+    useFsmonitor?: boolean;
 }
 /**
  * Status information for a single file.
@@ -186,6 +190,48 @@ export declare function statusCommand(ctx: CommandContext): Promise<void>;
  * }
  */
 export declare function getStatus(cwd: string): Promise<StatusResult>;
+/**
+ * Create an fsmonitor for the repository if configured.
+ *
+ * @description Attempts to create an FSMonitor based on the repository's
+ * git configuration. Returns null if fsmonitor is not configured or
+ * if there's an error initializing the monitor.
+ *
+ * @param gitDir - Path to the .git directory
+ * @param workDir - Path to the working directory
+ * @returns FSMonitor instance or null
+ *
+ * @example
+ * ```typescript
+ * const monitor = await createStatusFSMonitor(gitDir, workDir)
+ * if (monitor) {
+ *   const changes = await monitor.getChangedFiles()
+ *   await monitor.stop()
+ * }
+ * ```
+ */
+export declare function createStatusFSMonitor(gitDir: string, workDir: string): Promise<FSMonitor | null>;
+/**
+ * Get status with fsmonitor optimization.
+ *
+ * @description Computes the working tree status using fsmonitor when available
+ * to skip stat() calls for unchanged files. This can significantly improve
+ * status performance on large repositories.
+ *
+ * @param cwd - Working directory (repository root)
+ * @param useFsmonitor - Whether to attempt using fsmonitor
+ * @returns Promise<StatusResult> with branch info and file statuses
+ *
+ * @example
+ * ```typescript
+ * // With fsmonitor optimization
+ * const status = await getStatusOptimized('/path/to/repo', true)
+ *
+ * // Without fsmonitor (standard behavior)
+ * const status = await getStatusOptimized('/path/to/repo', false)
+ * ```
+ */
+export declare function getStatusOptimized(cwd: string, useFsmonitor?: boolean): Promise<StatusResult>;
 /**
  * Get branch information for the current repository.
  *

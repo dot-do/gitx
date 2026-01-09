@@ -611,6 +611,8 @@ export declare function parseUploadPackRequest(body: Uint8Array): {
     haves: string[];
     capabilities: string[];
     done: boolean;
+    filter?: string;
+    depth?: number;
 };
 /**
  * Parse receive-pack request body.

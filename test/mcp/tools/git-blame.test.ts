@@ -10,12 +10,12 @@ import type { CommitObject, TreeObject } from '../../../src/types/objects'
 describe('git_blame MCP Tool', () => {
   let mockContext: RepositoryContext
 
-  // Test fixtures - commit SHAs
+  // Test fixtures - commit SHAs (must be valid hex: 0-9, a-f only)
   const testCommitSha1 = 'abc123def456789012345678901234567890abcd'
   const testCommitSha2 = 'def456abc789012345678901234567890abcdef'
-  const testCommitSha3 = 'ghi789def012345678901234567890abcdefghi'
-  const testTreeSha = 'tree1234567890123456789012345678901234567'
-  const testBlobSha = 'blob1234567890123456789012345678901234567'
+  const testCommitSha3 = 'cdf789def012345678901234567890abcdef012'
+  const testTreeSha = 'aaee1234567890123456789012345678901234567'
+  const testBlobSha = 'bbcc1234567890123456789012345678901234567'
 
   // Mock commits for blame attribution
   const mockCommit1: CommitObject = {
