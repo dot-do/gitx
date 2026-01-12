@@ -1745,3 +1745,252 @@ function createPackWithObjects(_objects: Array<{ type: number; data: Uint8Array 
   // This will fail until implementation exists
   throw new Error('Test helper not implemented - tests should fail in RED phase')
 }
+
+
+// =============================================================================
+// SECTION 11: Multi-Pack Index (MIDX) Support - RED Phase
+// =============================================================================
+
+/**
+ * Multi-pack index (MIDX) tests - these are expected to FAIL in RED phase.
+ * MIDX allows indexing multiple pack files with a single index file.
+ *
+ * @see https://git-scm.com/docs/multi-pack-index
+ */
+describe('Multi-Pack Index (MIDX) Format', () => {
+  // These imports will fail until MIDX is implemented
+  // import {
+  //   MIDX_MAGIC,
+  //   MIDX_VERSION,
+  //   parseMidx,
+  //   createMidx,
+  //   MidxEntry,
+  //   lookupObjectInMidx,
+  // } from '../../../core/pack/midx'
+
+  describe('MIDX Constants', () => {
+    it.skip('should define MIDX_MAGIC as "MIDX" (0x4d494458)', () => {
+      // expect(MIDX_MAGIC).toBe('MIDX')
+      expect(true).toBe(false) // RED phase - will fail
+    })
+
+    it.skip('should define MIDX_VERSION as 1', () => {
+      // expect(MIDX_VERSION).toBe(1)
+      expect(true).toBe(false)
+    })
+
+    it.skip('should define OID version 1 for SHA-1 (20 bytes)', () => {
+      // const MIDX_OID_SHA1 = 1
+      // expect(MIDX_OID_SHA1).toBe(1)
+      expect(true).toBe(false)
+    })
+
+    it.skip('should define OID version 2 for SHA-256 (32 bytes)', () => {
+      // const MIDX_OID_SHA256 = 2
+      // expect(MIDX_OID_SHA256).toBe(2)
+      expect(true).toBe(false)
+    })
+  })
+
+  describe('MIDX Header Format', () => {
+    it.skip('should parse valid MIDX header', () => {
+      // MIDX header format:
+      // - 4 bytes: signature "MIDX"
+      // - 1 byte: version
+      // - 1 byte: OID version (1=SHA-1, 2=SHA-256)
+      // - 1 byte: number of chunks
+      // - 1 byte: number of base MIDX files (for incremental MIDX)
+      // - 4 bytes: number of pack files
+      expect(true).toBe(false) // RED phase
+    })
+
+    it.skip('should throw for invalid MIDX magic', () => {
+      const invalidData = new Uint8Array([0x00, 0x00, 0x00, 0x00])
+      // expect(() => parseMidx(invalidData)).toThrow(/magic|signature/i)
+      expect(true).toBe(false)
+    })
+
+    it.skip('should throw for unsupported MIDX version', () => {
+      // Version 2+ not yet supported
+      expect(true).toBe(false)
+    })
+  })
+
+  describe('MIDX Chunk Types', () => {
+    it.skip('should parse Pack Name chunk (PNAM)', () => {
+      // PNAM chunk contains pack file names as null-terminated strings
+      expect(true).toBe(false)
+    })
+
+    it.skip('should parse OID Fanout chunk (OIDF)', () => {
+      // 256 x 4-byte cumulative object counts
+      expect(true).toBe(false)
+    })
+
+    it.skip('should parse OID Lookup chunk (OIDL)', () => {
+      // Sorted list of object IDs
+      expect(true).toBe(false)
+    })
+
+    it.skip('should parse Object Offsets chunk (OOFF)', () => {
+      // Pack file index + offset for each object
+      expect(true).toBe(false)
+    })
+
+    it.skip('should parse Large Offsets chunk (LOFF) when present', () => {
+      // 8-byte offsets for packs > 2GB
+      expect(true).toBe(false)
+    })
+
+    it.skip('should parse Bitmap Position chunk (BDAT) when present', () => {
+      // Optional bitmap chunk for efficient operations
+      expect(true).toBe(false)
+    })
+  })
+
+  describe('MIDX Object Lookup', () => {
+    it.skip('should find object across multiple packs', () => {
+      // Given packs A and B, should find object regardless of which pack it's in
+      expect(true).toBe(false)
+    })
+
+    it.skip('should return pack index and offset for found object', () => {
+      // Result should include which pack file contains the object
+      expect(true).toBe(false)
+    })
+
+    it.skip('should return null for missing object', () => {
+      expect(true).toBe(false)
+    })
+
+    it.skip('should use fanout table for efficient lookup', () => {
+      expect(true).toBe(false)
+    })
+
+    it.skip('should handle duplicate objects across packs', () => {
+      // Same object in multiple packs - should return first occurrence
+      expect(true).toBe(false)
+    })
+  })
+
+  describe('MIDX Creation', () => {
+    it.skip('should create MIDX from multiple pack files', () => {
+      expect(true).toBe(false)
+    })
+
+    it.skip('should sort objects by OID in output', () => {
+      expect(true).toBe(false)
+    })
+
+    it.skip('should handle empty pack list', () => {
+      expect(true).toBe(false)
+    })
+
+    it.skip('should handle large pack files (>2GB) with LOFF chunk', () => {
+      expect(true).toBe(false)
+    })
+
+    it.skip('should include trailing checksum', () => {
+      expect(true).toBe(false)
+    })
+  })
+
+  describe('MIDX Verification', () => {
+    it.skip('should verify MIDX checksum', () => {
+      expect(true).toBe(false)
+    })
+
+    it.skip('should verify all referenced pack files exist', () => {
+      expect(true).toBe(false)
+    })
+
+    it.skip('should verify OID list is sorted', () => {
+      expect(true).toBe(false)
+    })
+
+    it.skip('should verify fanout table consistency', () => {
+      expect(true).toBe(false)
+    })
+  })
+
+  describe('Incremental MIDX', () => {
+    it.skip('should support base MIDX chaining', () => {
+      // Incremental MIDX can reference a base MIDX
+      expect(true).toBe(false)
+    })
+
+    it.skip('should merge lookups across base and incremental MIDX', () => {
+      expect(true).toBe(false)
+    })
+  })
+})
+
+
+// =============================================================================
+// SECTION 12: Large Pack File (>4GB) Edge Cases - RED Phase
+// =============================================================================
+
+describe('Large Pack File Support (>4GB)', () => {
+  describe('64-bit offset handling', () => {
+    it.skip('should handle pack files with 4GB offset', () => {
+      // Test creating/parsing pack with object at 4GB offset
+      const largeOffset = 0x100000000 // 4GB
+      expect(largeOffset > LARGE_OFFSET_THRESHOLD).toBe(true)
+      // Would need actual pack creation with large offset
+      expect(true).toBe(false)
+    })
+
+    it.skip('should handle pack files with 8GB offset', () => {
+      const veryLargeOffset = 0x200000000 // 8GB
+      expect(true).toBe(false)
+    })
+
+    it.skip('should handle pack files with maximum safe integer offset', () => {
+      const maxOffset = Number.MAX_SAFE_INTEGER
+      expect(true).toBe(false)
+    })
+
+    it.skip('should correctly encode/decode offsets at 2GB boundary', () => {
+      // 0x80000000 is the threshold between 4-byte and 8-byte offsets
+      const boundaryOffset = 0x80000000
+      expect(true).toBe(false)
+    })
+
+    it.skip('should correctly encode/decode offsets just under 2GB', () => {
+      const justUnder2GB = 0x7fffffff
+      expect(true).toBe(false)
+    })
+
+    it.skip('should correctly encode/decode offsets just over 2GB', () => {
+      const justOver2GB = 0x80000001
+      expect(true).toBe(false)
+    })
+  })
+
+  describe('Large pack index format', () => {
+    it.skip('should include large offset table when needed', () => {
+      // Pack index v2 uses 8-byte offset table for large offsets
+      expect(true).toBe(false)
+    })
+
+    it.skip('should use MSB flag in 4-byte offset to indicate large offset', () => {
+      // When MSB is set in 4-byte offset field, lower 31 bits are index into large offset table
+      expect(true).toBe(false)
+    })
+
+    it.skip('should correctly map large offset indices', () => {
+      expect(true).toBe(false)
+    })
+  })
+
+  describe('Memory efficiency for large packs', () => {
+    it.skip('should stream pack parsing without loading entire file', () => {
+      // PackObjectIterator should work incrementally
+      expect(true).toBe(false)
+    })
+
+    it.skip('should not allocate more than needed for index structures', () => {
+      expect(true).toBe(false)
+    })
+  })
+})

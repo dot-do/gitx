@@ -209,3 +209,22 @@ export {
   parseRefAdvertisements,
   formatRefAdvertisements,
 } from './protocol'
+
+// ============================================================================
+// Error Classes
+// ============================================================================
+
+export {
+  GitError,
+  ObjectNotFoundError,
+  CorruptObjectError,
+  RefNotFoundError,
+  InvalidRefNameError,
+  InvalidShaError,
+  PackFormatError,
+  DeltaError,
+  ProtocolError,
+  NotSupportedError,
+  ConflictError,
+  StorageError,
+} from './errors'

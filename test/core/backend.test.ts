@@ -666,6 +666,287 @@ describe('GitBackend Interface', () => {
   })
 
   // ==========================================================================
+  // Pack Streaming Operations (RED Phase - Not Yet Implemented)
+  // ==========================================================================
+
+  describe('readPack(id: string): Promise<ReadableStream> [RED - Not Implemented]', () => {
+    it('should have readPack method on the interface', () => {
+      // RED: This test should FAIL until readPack is implemented
+      expect(typeof (backend as any).readPack).toBe('function')
+    })
+
+    it('should return a ReadableStream for an existing pack', async () => {
+      // RED: This test should FAIL until readPack is implemented
+      // First write a pack
+      const blob = createTestBlob('pack content for reading')
+      const pack = await createPackfileWithBlob(blob.data)
+      await backend.writePackfile(pack)
+
+      // Then try to read it back as a stream
+      const readPackFn = (backend as any).readPack
+      if (typeof readPackFn !== 'function') {
+        throw new Error('readPack method not implemented')
+      }
+
+      const stream = await readPackFn.call(backend, 'pack-1')
+      expect(stream).toBeInstanceOf(ReadableStream)
+    })
+
+    it('should return null or throw for non-existent pack', async () => {
+      // RED: This test should FAIL until readPack is implemented
+      const readPackFn = (backend as any).readPack
+      if (typeof readPackFn !== 'function') {
+        throw new Error('readPack method not implemented')
+      }
+
+      const result = await readPackFn.call(backend, 'nonexistent-pack-id')
+      expect(result).toBeNull()
+    })
+
+    it('should stream pack data incrementally', async () => {
+      // RED: This test should FAIL until readPack is implemented
+      const readPackFn = (backend as any).readPack
+      if (typeof readPackFn !== 'function') {
+        throw new Error('readPack method not implemented')
+      }
+
+      // Write a pack first
+      const blob = createTestBlob('streaming test content')
+      const pack = await createPackfileWithBlob(blob.data)
+      await backend.writePackfile(pack)
+
+      // Read as stream
+      const stream = await readPackFn.call(backend, 'pack-1')
+      const reader = stream.getReader()
+      const chunks: Uint8Array[] = []
+
+      let result = await reader.read()
+      while (!result.done) {
+        chunks.push(result.value)
+        result = await reader.read()
+      }
+
+      // Should have received data
+      expect(chunks.length).toBeGreaterThan(0)
+    })
+  })
+
+  describe('writePack(stream: ReadableStream): Promise<string> [RED - Not Implemented]', () => {
+    it('should have writePack method on the interface', () => {
+      // RED: This test should FAIL until writePack is implemented
+      expect(typeof (backend as any).writePack).toBe('function')
+    })
+
+    it('should accept a ReadableStream and return pack id', async () => {
+      // RED: This test should FAIL until writePack is implemented
+      const writePackFn = (backend as any).writePack
+      if (typeof writePackFn !== 'function') {
+        throw new Error('writePack method not implemented')
+      }
+
+      // Create a stream from packfile data
+      const blob = createTestBlob('stream write test')
+      const packData = await createPackfileWithBlob(blob.data)
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(packData)
+          controller.close()
+        }
+      })
+
+      const packId = await writePackFn.call(backend, stream)
+
+      expect(typeof packId).toBe('string')
+      expect(packId.length).toBeGreaterThan(0)
+    })
+
+    it('should make objects from streamed pack available', async () => {
+      // RED: This test should FAIL until writePack is implemented
+      const writePackFn = (backend as any).writePack
+      if (typeof writePackFn !== 'function') {
+        throw new Error('writePack method not implemented')
+      }
+
+      const blob = createTestBlob('streamed object content')
+      const expectedSha = await computeObjectSha('blob', blob.data)
+      const packData = await createPackfileWithBlob(blob.data)
+
+      // Stream the pack data
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(packData)
+          controller.close()
+        }
+      })
+
+      await writePackFn.call(backend, stream)
+
+      // Object should now be available
+      const result = await backend.readObject(expectedSha)
+      expect(result).not.toBeNull()
+      expect(result!.type).toBe('blob')
+    })
+
+    it('should handle chunked stream writes', async () => {
+      // RED: This test should FAIL until writePack is implemented
+      const writePackFn = (backend as any).writePack
+      if (typeof writePackFn !== 'function') {
+        throw new Error('writePack method not implemented')
+      }
+
+      const blob = createTestBlob('chunked stream test')
+      const packData = await createPackfileWithBlob(blob.data)
+
+      // Split into multiple chunks
+      const chunkSize = Math.ceil(packData.length / 3)
+      const chunks = [
+        packData.slice(0, chunkSize),
+        packData.slice(chunkSize, chunkSize * 2),
+        packData.slice(chunkSize * 2)
+      ]
+
+      const stream = new ReadableStream({
+        start(controller) {
+          for (const chunk of chunks) {
+            controller.enqueue(chunk)
+          }
+          controller.close()
+        }
+      })
+
+      const packId = await writePackFn.call(backend, stream)
+      expect(typeof packId).toBe('string')
+    })
+
+    it('should handle large streaming writes', async () => {
+      // RED: This test should FAIL until writePack is implemented
+      const writePackFn = (backend as any).writePack
+      if (typeof writePackFn !== 'function') {
+        throw new Error('writePack method not implemented')
+      }
+
+      // Create a larger blob
+      const largeContent = 'x'.repeat(100000)
+      const blob = createTestBlob(largeContent)
+      const packData = await createPackfileWithBlob(blob.data)
+
+      const stream = new ReadableStream({
+        start(controller) {
+          // Stream in 16KB chunks
+          const chunkSize = 16384
+          for (let i = 0; i < packData.length; i += chunkSize) {
+            controller.enqueue(packData.slice(i, i + chunkSize))
+          }
+          controller.close()
+        }
+      })
+
+      const packId = await writePackFn.call(backend, stream)
+      expect(typeof packId).toBe('string')
+    })
+  })
+
+  describe('listPacks(): Promise<string[]> [RED - Not Implemented]', () => {
+    it('should have listPacks method on the interface', () => {
+      // RED: This test should FAIL until listPacks is implemented
+      expect(typeof (backend as any).listPacks).toBe('function')
+    })
+
+    it('should return empty array when no packs exist', async () => {
+      // RED: This test should FAIL until listPacks is implemented
+      const listPacksFn = (backend as any).listPacks
+      if (typeof listPacksFn !== 'function') {
+        throw new Error('listPacks method not implemented')
+      }
+
+      const packs = await listPacksFn.call(backend)
+      expect(Array.isArray(packs)).toBe(true)
+      expect(packs.length).toBe(0)
+    })
+
+    it('should list pack ids after writePack', async () => {
+      // RED: This test should FAIL until listPacks/writePack is implemented
+      const writePackFn = (backend as any).writePack
+      const listPacksFn = (backend as any).listPacks
+
+      if (typeof writePackFn !== 'function' || typeof listPacksFn !== 'function') {
+        throw new Error('writePack or listPacks method not implemented')
+      }
+
+      // Write a pack via stream
+      const blob = createTestBlob('list packs test')
+      const packData = await createPackfileWithBlob(blob.data)
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(packData)
+          controller.close()
+        }
+      })
+
+      const packId = await writePackFn.call(backend, stream)
+
+      // Should now be listed
+      const packs = await listPacksFn.call(backend)
+      expect(packs).toContain(packId)
+    })
+  })
+
+  describe('deletePack(id: string): Promise<void> [RED - Not Implemented]', () => {
+    it('should have deletePack method on the interface', () => {
+      // RED: This test should FAIL until deletePack is implemented
+      expect(typeof (backend as any).deletePack).toBe('function')
+    })
+
+    it('should remove pack from listing after deletion', async () => {
+      // RED: This test should FAIL until deletePack is implemented
+      const writePackFn = (backend as any).writePack
+      const listPacksFn = (backend as any).listPacks
+      const deletePackFn = (backend as any).deletePack
+
+      if (typeof writePackFn !== 'function' ||
+          typeof listPacksFn !== 'function' ||
+          typeof deletePackFn !== 'function') {
+        throw new Error('pack management methods not implemented')
+      }
+
+      // Write a pack
+      const blob = createTestBlob('delete pack test')
+      const packData = await createPackfileWithBlob(blob.data)
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(packData)
+          controller.close()
+        }
+      })
+
+      const packId = await writePackFn.call(backend, stream)
+
+      // Verify it exists
+      let packs = await listPacksFn.call(backend)
+      expect(packs).toContain(packId)
+
+      // Delete it
+      await deletePackFn.call(backend, packId)
+
+      // Should no longer be listed
+      packs = await listPacksFn.call(backend)
+      expect(packs).not.toContain(packId)
+    })
+
+    it('should be idempotent for non-existent pack', async () => {
+      // RED: This test should FAIL until deletePack is implemented
+      const deletePackFn = (backend as any).deletePack
+      if (typeof deletePackFn !== 'function') {
+        throw new Error('deletePack method not implemented')
+      }
+
+      // Should not throw for non-existent pack
+      await expect(deletePackFn.call(backend, 'nonexistent-pack'))
+        .resolves.toBeUndefined()
+    })
+  })
+
+  // ==========================================================================
   // MemoryBackend Implementation
   // ==========================================================================
 
@@ -892,6 +1173,227 @@ describe('GitBackend Interface', () => {
       // Should have the last value
       const result = await backend.readRef('refs/heads/rapid')
       expect(result).toBe(updates[updates.length - 1])
+    })
+  })
+
+  // ==========================================================================
+  // MockBackend for Call Recording (RED Phase - Not Yet Implemented)
+  // ==========================================================================
+
+  describe('MockBackend (Call Recording) [RED - Not Implemented]', () => {
+    /**
+     * The issue specifies: "Test with mock backend that records calls."
+     * This is useful for verifying higher-level code behavior without
+     * actually performing storage operations.
+     */
+
+    it('should export createMockBackend factory function', () => {
+      // RED: This test should FAIL until createMockBackend is implemented
+      const { createMockBackend } = require('../../src/core/backend')
+      expect(typeof createMockBackend).toBe('function')
+    })
+
+    it('should record readObject calls with arguments', async () => {
+      // RED: This test should FAIL until MockBackend is implemented
+      let createMockBackend: any
+      try {
+        createMockBackend = require('../../src/core/backend').createMockBackend
+      } catch {
+        throw new Error('createMockBackend not exported')
+      }
+      if (typeof createMockBackend !== 'function') {
+        throw new Error('createMockBackend not implemented')
+      }
+
+      const mock = createMockBackend()
+      const testSha = 'a'.repeat(40)
+
+      await mock.readObject(testSha)
+
+      expect(mock.calls.readObject).toBeDefined()
+      expect(mock.calls.readObject.length).toBe(1)
+      expect(mock.calls.readObject[0]).toEqual([testSha])
+    })
+
+    it('should record writeObject calls with arguments', async () => {
+      // RED: This test should FAIL until MockBackend is implemented
+      let createMockBackend: any
+      try {
+        createMockBackend = require('../../src/core/backend').createMockBackend
+      } catch {
+        throw new Error('createMockBackend not exported')
+      }
+      if (typeof createMockBackend !== 'function') {
+        throw new Error('createMockBackend not implemented')
+      }
+
+      const mock = createMockBackend()
+      const blob = createTestBlob('mock test')
+
+      await mock.writeObject(blob)
+
+      expect(mock.calls.writeObject).toBeDefined()
+      expect(mock.calls.writeObject.length).toBe(1)
+      expect(mock.calls.writeObject[0][0].type).toBe('blob')
+    })
+
+    it('should record hasObject calls', async () => {
+      // RED: This test should FAIL until MockBackend is implemented
+      let createMockBackend: any
+      try {
+        createMockBackend = require('../../src/core/backend').createMockBackend
+      } catch {
+        throw new Error('createMockBackend not exported')
+      }
+      if (typeof createMockBackend !== 'function') {
+        throw new Error('createMockBackend not implemented')
+      }
+
+      const mock = createMockBackend()
+      const testSha = 'b'.repeat(40)
+
+      await mock.hasObject(testSha)
+
+      expect(mock.calls.hasObject).toBeDefined()
+      expect(mock.calls.hasObject.length).toBe(1)
+      expect(mock.calls.hasObject[0]).toEqual([testSha])
+    })
+
+    it('should record ref operation calls', async () => {
+      // RED: This test should FAIL until MockBackend is implemented
+      let createMockBackend: any
+      try {
+        createMockBackend = require('../../src/core/backend').createMockBackend
+      } catch {
+        throw new Error('createMockBackend not exported')
+      }
+      if (typeof createMockBackend !== 'function') {
+        throw new Error('createMockBackend not implemented')
+      }
+
+      const mock = createMockBackend()
+      const testSha = 'c'.repeat(40)
+
+      await mock.readRef('refs/heads/main')
+      await mock.writeRef('refs/heads/main', testSha)
+      await mock.deleteRef('refs/heads/main')
+      await mock.listRefs('refs/heads/')
+
+      expect(mock.calls.readRef.length).toBe(1)
+      expect(mock.calls.writeRef.length).toBe(1)
+      expect(mock.calls.deleteRef.length).toBe(1)
+      expect(mock.calls.listRefs.length).toBe(1)
+    })
+
+    it('should allow configuring mock responses', async () => {
+      // RED: This test should FAIL until MockBackend is implemented
+      let createMockBackend: any
+      try {
+        createMockBackend = require('../../src/core/backend').createMockBackend
+      } catch {
+        throw new Error('createMockBackend not exported')
+      }
+      if (typeof createMockBackend !== 'function') {
+        throw new Error('createMockBackend not implemented')
+      }
+
+      const expectedBlob = createTestBlob('mock response')
+      const mock = createMockBackend({
+        readObject: async () => expectedBlob,
+        hasObject: async () => true,
+        readRef: async () => 'd'.repeat(40),
+      })
+
+      const result = await mock.readObject('any-sha')
+      expect(result).toEqual(expectedBlob)
+
+      const exists = await mock.hasObject('any-sha')
+      expect(exists).toBe(true)
+
+      const ref = await mock.readRef('refs/heads/main')
+      expect(ref).toBe('d'.repeat(40))
+    })
+
+    it('should track call counts and provide reset', async () => {
+      // RED: This test should FAIL until MockBackend is implemented
+      let createMockBackend: any
+      try {
+        createMockBackend = require('../../src/core/backend').createMockBackend
+      } catch {
+        throw new Error('createMockBackend not exported')
+      }
+      if (typeof createMockBackend !== 'function') {
+        throw new Error('createMockBackend not implemented')
+      }
+
+      const mock = createMockBackend()
+
+      await mock.readObject('a'.repeat(40))
+      await mock.readObject('b'.repeat(40))
+      await mock.readObject('c'.repeat(40))
+
+      expect(mock.calls.readObject.length).toBe(3)
+      expect(mock.callCount('readObject')).toBe(3)
+
+      mock.resetCalls()
+
+      expect(mock.calls.readObject.length).toBe(0)
+      expect(mock.callCount('readObject')).toBe(0)
+    })
+
+    it('should support spy-like assertions', async () => {
+      // RED: This test should FAIL until MockBackend is implemented
+      let createMockBackend: any
+      try {
+        createMockBackend = require('../../src/core/backend').createMockBackend
+      } catch {
+        throw new Error('createMockBackend not exported')
+      }
+      if (typeof createMockBackend !== 'function') {
+        throw new Error('createMockBackend not implemented')
+      }
+
+      const mock = createMockBackend()
+
+      // No calls yet
+      expect(mock.wasCalled('readObject')).toBe(false)
+      expect(mock.wasCalledWith('readObject', 'a'.repeat(40))).toBe(false)
+
+      await mock.readObject('a'.repeat(40))
+
+      // Now it was called
+      expect(mock.wasCalled('readObject')).toBe(true)
+      expect(mock.wasCalledWith('readObject', 'a'.repeat(40))).toBe(true)
+      expect(mock.wasCalledWith('readObject', 'b'.repeat(40))).toBe(false)
+    })
+
+    it('should record multiple operations in order', async () => {
+      // RED: This test should FAIL until MockBackend is implemented
+      let createMockBackend: any
+      try {
+        createMockBackend = require('../../src/core/backend').createMockBackend
+      } catch {
+        throw new Error('createMockBackend not exported')
+      }
+      if (typeof createMockBackend !== 'function') {
+        throw new Error('createMockBackend not implemented')
+      }
+
+      const mock = createMockBackend()
+
+      // Perform a sequence of operations
+      await mock.writeRef('refs/heads/main', 'a'.repeat(40))
+      await mock.readRef('refs/heads/main')
+      await mock.hasObject('a'.repeat(40))
+      await mock.readObject('a'.repeat(40))
+
+      // Verify order via allCalls
+      expect(mock.allCalls).toBeDefined()
+      expect(mock.allCalls.length).toBe(4)
+      expect(mock.allCalls[0].method).toBe('writeRef')
+      expect(mock.allCalls[1].method).toBe('readRef')
+      expect(mock.allCalls[2].method).toBe('hasObject')
+      expect(mock.allCalls[3].method).toBe('readObject')
     })
   })
 })
