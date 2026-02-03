@@ -12,6 +12,7 @@
  * @module storage/bundle/reader
  */
 import { type BundleObject, type BundleIndexEntry, type BundleObjectType } from './format';
+import { GitXError } from '../../errors';
 /** R2-compatible storage interface for reading bundles */
 export interface BundleReadStorage {
     /** Read a complete object from storage */
@@ -28,7 +29,8 @@ export interface BundleReaderConfig {
 }
 /** Result of a range read */
 export interface RangeReadResult {
-    oid: string;
+    /** 40-character hex SHA-1 identifier */
+    sha: string;
     type: BundleObjectType;
     totalSize: number;
     offset: number;
@@ -44,7 +46,7 @@ export interface BundleReaderCacheStats {
     hitRate: number;
 }
 /** Error for reader operations */
-export declare class BundleReaderError extends Error {
+export declare class BundleReaderError extends GitXError {
     constructor(message: string);
 }
 /** Error when a bundle is not found in storage */
@@ -64,14 +66,14 @@ export declare class InMemoryBundleReader implements Iterable<BundleObject> {
     });
     /** Number of objects in the bundle */
     get entryCount(): number;
-    /** Read a single object by OID */
-    readObject(oid: string): BundleObject | null;
+    /** Read a single object by SHA */
+    readObject(sha: string): BundleObject | null;
     /** Check if an object exists in the bundle */
-    hasObject(oid: string): boolean;
-    /** List all OIDs in sorted order */
-    listOids(): string[];
-    /** Get index entry metadata for an OID without reading data */
-    getEntry(oid: string): BundleIndexEntry | null;
+    hasObject(sha: string): boolean;
+    /** List all SHAs in sorted order */
+    listShas(): string[];
+    /** Get index entry metadata for a SHA without reading data */
+    getEntry(sha: string): BundleIndexEntry | null;
     /** Iterate over all objects in the bundle */
     [Symbol.iterator](): Iterator<BundleObject>;
 }
@@ -102,18 +104,18 @@ export declare class R2BundleReader {
     private cacheHits;
     private cacheMisses;
     constructor(storage: BundleReadStorage, config?: BundleReaderConfig);
-    /** Read a single object from a bundle by OID */
-    readObject(bundleKey: string, oid: string): Promise<BundleObject | null>;
+    /** Read a single object from a bundle by SHA */
+    readObject(bundleKey: string, sha: string): Promise<BundleObject | null>;
     /** Read a byte range from an object */
-    readObjectRange(bundleKey: string, oid: string, start: number, end?: number): Promise<RangeReadResult>;
+    readObjectRange(bundleKey: string, sha: string, start: number, end?: number): Promise<RangeReadResult>;
     /** Batch read multiple objects from a single bundle */
-    readObjectsBatch(bundleKey: string, oids: string[]): Promise<Array<BundleObject | null>>;
+    readObjectsBatch(bundleKey: string, shas: string[]): Promise<Array<BundleObject | null>>;
     /** Check if an object exists in a bundle */
-    hasObject(bundleKey: string, oid: string): Promise<boolean>;
-    /** List all OIDs in a bundle */
-    listOids(bundleKey: string): Promise<string[]>;
+    hasObject(bundleKey: string, sha: string): Promise<boolean>;
+    /** List all SHAs in a bundle */
+    listShas(bundleKey: string): Promise<string[]>;
     /** Get index entry metadata without reading object data */
-    getEntry(bundleKey: string, oid: string): Promise<BundleIndexEntry | null>;
+    getEntry(bundleKey: string, sha: string): Promise<BundleIndexEntry | null>;
     /** Get cache statistics */
     getCacheStats(): BundleReaderCacheStats;
     /** Evict all cached bundles */

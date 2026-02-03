@@ -11,9 +11,10 @@
  * +----------------+
  * | ...            |
  * +----------------+
- * | Index          |  - Array of {oid, offset, size, type}
+ * | Index          |  - Array of {sha, offset, size, type}
  * +----------------+
  */
+import { GitXError } from '../errors';
 export declare const BUNDLE_MAGIC = "BNDL";
 export declare const BUNDLE_VERSION = 1;
 export declare const BUNDLE_HEADER_SIZE = 64;
@@ -33,7 +34,8 @@ export interface BundleHeader {
     checksum: Uint8Array;
 }
 export interface BundleIndexEntry {
-    oid: string;
+    /** 40-character hex SHA-1 identifier */
+    sha: string;
     offset: number;
     size: number;
     type: BundleObjectType;
@@ -44,17 +46,18 @@ export interface Bundle {
     data: Uint8Array;
 }
 export interface BundleObject {
-    oid: string;
+    /** 40-character hex SHA-1 identifier */
+    sha: string;
     type: BundleObjectType;
     data: Uint8Array;
 }
-export declare class BundleFormatError extends Error {
+export declare class BundleFormatError extends GitXError {
     constructor(message: string);
 }
-export declare class BundleCorruptedError extends Error {
+export declare class BundleCorruptedError extends GitXError {
     constructor(message: string);
 }
-export declare class BundleIndexError extends Error {
+export declare class BundleIndexError extends GitXError {
     constructor(message: string);
 }
 /** Parses and validates a bundle header from raw bytes, optionally verifying the checksum. */
@@ -71,11 +74,11 @@ export declare function createBundleHeader(options: {
 export declare function parseBundleIndex(data: Uint8Array, entryCount: number): BundleIndexEntry[];
 /** Serializes an array of bundle index entries into raw bytes. */
 export declare function createBundleIndex(entries: BundleIndexEntry[]): Uint8Array;
-/** Performs a binary search for an entry by OID in a sorted index. */
-export declare function lookupEntryByOid(entries: BundleIndexEntry[], oid: string): BundleIndexEntry | null;
-/** Creates a complete bundle from an array of git objects, sorted by OID. */
+/** Performs a binary search for an entry by SHA in a sorted index. */
+export declare function lookupEntryBySha(entries: BundleIndexEntry[], sha: string): BundleIndexEntry | null;
+/** Creates a complete bundle from an array of git objects, sorted by SHA. */
 export declare function createBundle(objects: Array<{
-    oid: string;
+    sha: string;
     type: BundleObjectType;
     data: Uint8Array;
 }>): Uint8Array;
@@ -87,10 +90,10 @@ export declare class BundleReader implements Iterable<BundleObject> {
     private bundle;
     constructor(data: Uint8Array);
     get entryCount(): number;
-    readObject(oid: string): BundleObject | null;
-    hasObject(oid: string): boolean;
-    listOids(): string[];
-    getEntry(oid: string): BundleIndexEntry | null;
+    readObject(sha: string): BundleObject | null;
+    hasObject(sha: string): boolean;
+    listShas(): string[];
+    getEntry(sha: string): BundleIndexEntry | null;
     [Symbol.iterator](): Iterator<BundleObject>;
 }
 export declare class BundleWriter {
@@ -102,7 +105,7 @@ export declare class BundleWriter {
     });
     get objectCount(): number;
     get estimatedSize(): number;
-    addObject(oid: string, type: BundleObjectType, data: Uint8Array): void;
+    addObject(sha: string, type: BundleObjectType, data: Uint8Array): void;
     isFull(additionalBytes: number): boolean;
     build(): Uint8Array;
 }

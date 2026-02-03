@@ -202,9 +202,16 @@ export interface GitRepoDOEnv extends BaseEnv {
   RATE_LIMIT_DO?: DONamespaceBinding
   /**
    * Enable rate limiting on DO routes.
-   * When true, applies default rate limits using in-memory or DO-backed storage.
+   * @deprecated Use DISABLE_RATE_LIMIT instead. Rate limiting is now enabled by default.
    */
   ENABLE_RATE_LIMIT?: boolean
+  /**
+   * Disable rate limiting on DO routes.
+   * Rate limiting is ENABLED by default for security. Set this to true only for
+   * development/testing environments where rate limiting interferes with testing.
+   * @default false
+   */
+  DISABLE_RATE_LIMIT?: boolean | string
 }
 
 // ============================================================================

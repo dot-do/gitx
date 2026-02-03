@@ -53,6 +53,7 @@
  */
 
 import type { StorageTier } from '../storage/object-index'
+import { validateTableName } from '../utils/sql-validate'
 
 // ============================================================================
 // Types and Interfaces
@@ -255,11 +256,11 @@ export const DEFAULT_MIGRATION_CONFIG: BackgroundMigrationConfig = {
   maxBackoffDelayMs: 60 * 60 * 1000, // 1 hour
 }
 
-/** Table name for migration state */
-const MIGRATION_STATE_TABLE = 'tier_migration_state'
+/** Table name for migration state (validated against allowlist) */
+const MIGRATION_STATE_TABLE = validateTableName('tier_migration_state')
 
-/** Table name for migration history */
-const MIGRATION_HISTORY_TABLE = 'tier_migration_history'
+/** Table name for migration history (validated against allowlist) */
+const MIGRATION_HISTORY_TABLE = validateTableName('tier_migration_history')
 
 // ============================================================================
 // TierMigrationScheduler Class

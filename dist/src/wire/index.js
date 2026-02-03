@@ -49,4 +49,8 @@ createPktLineTransform,
 createStreamingPackWriter, createStreamingPackReader, StreamingPackWriter, 
 // Utilities
 isLargeBlob, createProgressTransform, concatStreams, teeStream, } from './streaming';
+// Send-pack Protocol (Push Client)
+export { push, pushBranch, deleteBranch, discoverReceivePackRefs, parseReceivePackCapabilities, ZERO_SHA as SEND_PACK_ZERO_SHA, } from './send-pack';
+// Receive-pack Protocol Limits (DoS Protection)
+export { UNPACK_LIMITS, } from './receive-pack';
 //# sourceMappingURL=index.js.map

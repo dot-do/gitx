@@ -349,15 +349,17 @@ export class MultiIndexManager {
 
       const shardId = this._getShardId(objectId)
 
-      if (!entriesByShard.has(shardId)) {
-        entriesByShard.set(shardId, [])
+      let shardEntries = entriesByShard.get(shardId)
+      if (!shardEntries) {
+        shardEntries = []
+        entriesByShard.set(shardId, shardEntries)
       }
 
-      entriesByShard.get(shardId)!.push({
+      shardEntries.push({
         objectId: objectId.toLowerCase(),
         packId,
         offset: entry.offset,
-        crc32: entry.crc32
+        crc32: entry.crc32,
       })
     }
 
@@ -589,10 +591,12 @@ export class MultiIndexManager {
 
     for (const sha of shas) {
       const shardId = this._getShardId(sha)
-      if (!shasByShard.has(shardId)) {
-        shasByShard.set(shardId, [])
+      let shardShaList = shasByShard.get(shardId)
+      if (!shardShaList) {
+        shardShaList = []
+        shasByShard.set(shardId, shardShaList)
       }
-      shasByShard.get(shardId)!.push(sha)
+      shardShaList.push(sha)
     }
 
     // Look up in each shard
@@ -873,14 +877,16 @@ export class MultiIndexManager {
 
       const packId = packIds[packIndex] || ''
 
-      if (!entriesByPack.has(packId)) {
-        entriesByPack.set(packId, [])
+      let packEntries = entriesByPack.get(packId)
+      if (!packEntries) {
+        packEntries = []
+        entriesByPack.set(packId, packEntries)
       }
 
-      entriesByPack.get(packId)!.push({
+      packEntries.push({
         objectId,
         offset: entryOffset,
-        crc32
+        crc32,
       })
     }
 

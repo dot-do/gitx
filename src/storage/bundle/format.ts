@@ -11,18 +11,20 @@
  * +----------------+
  * | ...            |
  * +----------------+
- * | Index          |  - Sorted array of {oid, offset, size, type} for binary search
+ * | Index          |  - Sorted array of {sha, offset, size, type} for binary search
  * +----------------+
  *
  * Design notes:
  * - Header is fixed 64 bytes with XOR checksum for integrity
- * - Index is sorted by OID to enable O(log n) binary search lookups
- * - OIDs are stored as 20-byte binary SHA-1 (not hex) in index for compactness
+ * - Index is sorted by SHA to enable O(log n) binary search lookups
+ * - SHAs are stored as 20-byte binary (not hex) in index for compactness
  * - All multi-byte integers are big-endian
  * - Offsets are absolute (from bundle start) and use uint64 for large bundles
  *
  * @module storage/bundle/format
  */
+
+import { GitXError } from '../../errors'
 
 // ============================================================================
 // Constants
@@ -37,7 +39,7 @@ export const BUNDLE_VERSION = 1
 /** Fixed size of the bundle header in bytes */
 export const BUNDLE_HEADER_SIZE = 64
 
-/** Size of each index entry: 20 (OID) + 8 (offset) + 4 (size) + 1 (type) = 33 bytes */
+/** Size of each index entry: 20 (SHA) + 8 (offset) + 4 (size) + 1 (type) = 33 bytes */
 export const BUNDLE_INDEX_ENTRY_SIZE = 33
 
 /** Maximum number of entries a single bundle can hold (uint32 max) */
@@ -83,8 +85,8 @@ export interface BundleHeader {
 
 /** A single entry in the bundle index */
 export interface BundleIndexEntry {
-  /** 40-character hex SHA-1 OID */
-  oid: string
+  /** 40-character hex SHA-1 identifier */
+  sha: string
   /** Absolute byte offset of the object data from bundle start */
   offset: number
   /** Size of the object data in bytes */
@@ -102,7 +104,8 @@ export interface Bundle {
 
 /** A single git object extracted from a bundle */
 export interface BundleObject {
-  oid: string
+  /** 40-character hex SHA-1 identifier */
+  sha: string
   type: BundleObjectType
   data: Uint8Array
 }
@@ -112,44 +115,44 @@ export interface BundleObject {
 // ============================================================================
 
 /** Thrown when bundle format is invalid (wrong magic, version, etc.) */
-export class BundleFormatError extends Error {
+export class BundleFormatError extends GitXError {
   constructor(message: string) {
-    super(message)
+    super(message, 'BUNDLE_FORMAT_ERROR')
     this.name = 'BundleFormatError'
   }
 }
 
 /** Thrown when bundle data integrity check fails */
-export class BundleCorruptedError extends Error {
+export class BundleCorruptedError extends GitXError {
   constructor(message: string) {
-    super(message)
+    super(message, 'BUNDLE_CORRUPTED')
     this.name = 'BundleCorruptedError'
   }
 }
 
 /** Thrown when bundle index is malformed */
-export class BundleIndexError extends Error {
+export class BundleIndexError extends GitXError {
   constructor(message: string) {
-    super(message)
+    super(message, 'BUNDLE_INDEX_ERROR')
     this.name = 'BundleIndexError'
   }
 }
 
 // ============================================================================
-// OID Conversion Helpers
+// SHA Conversion Helpers
 // ============================================================================
 
-/** Convert 40-char hex OID to 20-byte binary */
-export function oidToBytes(oid: string): Uint8Array {
+/** Convert 40-char hex SHA to 20-byte binary */
+export function shaToBytes(sha: string): Uint8Array {
   const bytes = new Uint8Array(20)
   for (let i = 0; i < 40; i += 2) {
-    bytes[i / 2] = parseInt(oid.slice(i, i + 2), 16) || 0
+    bytes[i / 2] = parseInt(sha.slice(i, i + 2), 16) || 0
   }
   return bytes
 }
 
-/** Convert 20-byte binary to 40-char hex OID */
-export function bytesToOid(bytes: Uint8Array): string {
+/** Convert 20-byte binary to 40-char hex SHA */
+export function bytesToSha(bytes: Uint8Array): string {
   return Array.from(bytes)
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('')
@@ -307,18 +310,18 @@ export function parseBundleIndex(data: Uint8Array, entryCount: number): BundleIn
   }
 
   const entries: BundleIndexEntry[] = []
-  const seenOids = new Set<string>()
+  const seenShas = new Set<string>()
 
   for (let i = 0; i < entryCount; i++) {
     const base = i * BUNDLE_INDEX_ENTRY_SIZE
 
-    const oidBytes = data.slice(base, base + 20)
-    const oid = bytesToOid(oidBytes)
+    const shaBytes = data.slice(base, base + 20)
+    const sha = bytesToSha(shaBytes)
 
-    if (seenOids.has(oid)) {
-      throw new BundleIndexError(`Duplicate OID in index: ${oid}`)
+    if (seenShas.has(sha)) {
+      throw new BundleIndexError(`Duplicate SHA in index: ${sha}`)
     }
-    seenOids.add(oid)
+    seenShas.add(sha)
 
     const view = new DataView(data.buffer, data.byteOffset + base + 20, 8)
     const offset = Number(view.getBigUint64(0, false))
@@ -334,10 +337,10 @@ export function parseBundleIndex(data: Uint8Array, entryCount: number): BundleIn
       throw new BundleIndexError(`Invalid object type: ${type}`)
     }
 
-    entries.push({ oid, offset, size, type })
+    entries.push({ sha, offset, size, type })
   }
 
-  entries.sort((a, b) => a.oid.localeCompare(b.oid))
+  entries.sort((a, b) => a.sha.localeCompare(b.sha))
   return entries
 }
 
@@ -345,14 +348,14 @@ export function parseBundleIndex(data: Uint8Array, entryCount: number): BundleIn
 export function createBundleIndex(entries: BundleIndexEntry[]): Uint8Array {
   if (entries.length === 0) return new Uint8Array(0)
 
-  const sorted = [...entries].sort((a, b) => a.oid.localeCompare(b.oid))
+  const sorted = [...entries].sort((a, b) => a.sha.localeCompare(b.sha))
   const indexData = new Uint8Array(sorted.length * BUNDLE_INDEX_ENTRY_SIZE)
 
   for (let i = 0; i < sorted.length; i++) {
     const entry = sorted[i]!
     const base = i * BUNDLE_INDEX_ENTRY_SIZE
 
-    indexData.set(oidToBytes(entry.oid), base)
+    indexData.set(shaToBytes(entry.sha), base)
 
     const view = new DataView(indexData.buffer, base + 20, 8)
     view.setBigUint64(0, BigInt(entry.offset), false)
@@ -368,10 +371,10 @@ export function createBundleIndex(entries: BundleIndexEntry[]): Uint8Array {
   return indexData
 }
 
-/** Binary search for an entry by OID in a sorted entry array */
-export function lookupEntryByOid(
+/** Binary search for an entry by SHA in a sorted entry array */
+export function lookupEntryBySha(
   entries: BundleIndexEntry[],
-  oid: string
+  sha: string
 ): BundleIndexEntry | null {
   if (entries.length === 0) return null
 
@@ -381,7 +384,7 @@ export function lookupEntryByOid(
   while (left <= right) {
     const mid = Math.floor((left + right) / 2)
     const midEntry = entries[mid]!
-    const cmp = oid.localeCompare(midEntry.oid)
+    const cmp = sha.localeCompare(midEntry.sha)
     if (cmp === 0) return midEntry
     if (cmp < 0) right = mid - 1
     else left = mid + 1
@@ -396,7 +399,7 @@ export function lookupEntryByOid(
 
 /** Create a complete bundle from an array of objects */
 export function createBundle(
-  objects: Array<{ oid: string; type: BundleObjectType; data: Uint8Array }>
+  objects: Array<{ sha: string; type: BundleObjectType; data: Uint8Array }>
 ): Uint8Array {
   if (objects.length === 0) {
     const header = createBundleHeader({
@@ -409,7 +412,7 @@ export function createBundle(
     return header
   }
 
-  const sorted = [...objects].sort((a, b) => a.oid.localeCompare(b.oid))
+  const sorted = [...objects].sort((a, b) => a.sha.localeCompare(b.sha))
 
   let dataSize = 0
   for (const obj of sorted) dataSize += obj.data.length
@@ -427,7 +430,7 @@ export function createBundle(
   for (const obj of sorted) {
     dataSection.set(obj.data, offset)
     entries.push({
-      oid: obj.oid,
+      sha: obj.sha,
       offset: BUNDLE_HEADER_SIZE + offset,
       size: obj.data.length,
       type: obj.type,
@@ -483,11 +486,11 @@ export function parseBundle(data: Uint8Array, options?: { verify?: boolean }): B
     for (const entry of entries) {
       if (entry.offset + entry.size > header.indexOffset) {
         throw new BundleCorruptedError(
-          `Entry ${entry.oid} extends beyond data section: offset=${entry.offset}, size=${entry.size}`
+          `Entry ${entry.sha} extends beyond data section: offset=${entry.offset}, size=${entry.size}`
         )
       }
       if (entry.offset < BUNDLE_HEADER_SIZE) {
-        throw new BundleCorruptedError(`Entry ${entry.oid} overlaps header: offset=${entry.offset}`)
+        throw new BundleCorruptedError(`Entry ${entry.sha} overlaps header: offset=${entry.offset}`)
       }
     }
   }

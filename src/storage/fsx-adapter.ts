@@ -33,6 +33,7 @@
 import type { StorageBackend, StoredObjectResult, ObjectType } from './backend'
 import type { Ref } from '../refs/storage'
 import { parseRefContent, serializeRefContent } from '../refs/storage'
+import { StorageError } from '../errors'
 
 // Import hash utilities from local utils module
 // Note: sha1 is re-exported from fsx.do and works in Workers environment
@@ -70,13 +71,13 @@ function parseGitObject(data: Uint8Array): { type: string; content: Uint8Array }
     }
   }
   if (nullIndex === -1) {
-    throw new Error('Invalid git object: no null byte found')
+    throw new StorageError('Invalid git object: no null byte found', 'CORRUPTED')
   }
 
   const headerStr = decoder.decode(data.subarray(0, nullIndex))
   const [type] = headerStr.split(' ')
   if (type === undefined) {
-    throw new Error('Invalid git object: no type found')
+    throw new StorageError('Invalid git object: no type found', 'CORRUPTED')
   }
   const content = data.subarray(nullIndex + 1)
 

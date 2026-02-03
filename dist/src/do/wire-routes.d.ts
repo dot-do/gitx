@@ -5,11 +5,29 @@
  * to the DO's Hono router. Implements the RepositoryProvider interface by adapting
  * the DO's ObjectStore and SQLite-backed ref storage.
  *
+ * ## Security: Rate Limiting
+ *
+ * This module relies on the rate limiting middleware applied in routes.ts.
+ * Rate limiting is ENABLED BY DEFAULT to protect against abuse:
+ *
+ * - git-receive-pack (push): 30 requests/minute (most restrictive)
+ * - git-upload-pack (fetch/clone): 120 requests/minute
+ * - info/refs: Classified based on service parameter (push or fetch)
+ *
+ * The rate limiter uses a sliding window algorithm and tracks limits by:
+ * - Client IP (CF-Connecting-IP > X-Real-IP > X-Forwarded-For)
+ * - Endpoint type (push, fetch, api, health)
+ *
+ * To disable rate limiting for development/testing ONLY, set DISABLE_RATE_LIMIT=true.
+ *
  * @module do/wire-routes
+ * @see {@link ../middleware/rate-limit.ts} Rate limiting implementation
+ * @see {@link ./routes.ts} Route composition with middleware
  */
 import type { Hono } from 'hono';
 import type { GitRepoDOInstance } from './routes';
 import type { RepositoryProvider, RefUpdateCommand as SmartHTTPRefUpdateCommand, ReceivePackResult as SmartHTTPReceivePackResult, GitRef } from '../wire/smart-http';
+import type { CASBackend } from '../storage/backend';
 import { type DurableObjectStorage } from './schema';
 /**
  * Adapts the DO's ObjectStore and SQLite storage to the RepositoryProvider
@@ -23,7 +41,7 @@ export declare class DORepositoryProvider implements RepositoryProvider {
     private objectStore;
     private schemaManager;
     private schemaInitialized;
-    constructor(storage: DurableObjectStorage);
+    constructor(storage: DurableObjectStorage, backend?: CASBackend);
     private ensureSchema;
     getRefs(): Promise<GitRef[]>;
     exists(): Promise<boolean>;

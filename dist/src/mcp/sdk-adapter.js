@@ -47,6 +47,7 @@
  * const output = await result
  */
 import { gitTools, createGitBindingFromContext, createGitTools, getRepositoryContext } from './tools';
+import { GitXError } from '../errors';
 /**
  * MCP SDK Error codes - JSON-RPC 2.0 standard codes and MCP-specific codes.
  *
@@ -94,9 +95,9 @@ export var MCPSDKErrorCode;
  *   'Tool "unknown" not found'
  * )
  */
-export class MCPSDKError extends Error {
-    /** The error code */
-    code;
+export class MCPSDKError extends GitXError {
+    /** The SDK error code */
+    sdkCode;
     /** Optional additional error data */
     data;
     /**
@@ -106,8 +107,8 @@ export class MCPSDKError extends Error {
      * @param data - Optional additional data
      */
     constructor(code, message, data) {
-        super(message);
-        this.code = code;
+        super(message, String(code));
+        this.sdkCode = code;
         this.data = data;
         this.name = 'MCPSDKError';
     }
@@ -117,7 +118,7 @@ export class MCPSDKError extends Error {
      */
     toJSONRPC() {
         const result = {
-            code: this.code,
+            code: this.sdkCode,
             message: this.message,
         };
         if (this.data !== undefined) {
@@ -211,18 +212,25 @@ export class MCPSDKAdapter {
         if (config?.name !== undefined && config.name === '') {
             throw new Error('Configuration error: name is required and cannot be empty');
         }
-        this.config = {
+        const baseConfig = {
             name: config?.name || 'gitx.do',
             version: config?.version || '0.0.1',
             vendor: config?.vendor || 'gitx.do',
             transports: config?.transports || ['stdio'],
             protocolVersion: config?.protocolVersion || '2024-11-05',
             capabilities: config?.capabilities || {},
-            logger: config?.logger,
             mode: config?.mode || 'development',
-            pingInterval: config?.pingInterval,
-            pingTimeout: config?.pingTimeout,
         };
+        if (config?.logger !== undefined) {
+            baseConfig.logger = config.logger;
+        }
+        if (config?.pingInterval !== undefined) {
+            baseConfig.pingInterval = config.pingInterval;
+        }
+        if (config?.pingTimeout !== undefined) {
+            baseConfig.pingTimeout = config.pingTimeout;
+        }
+        this.config = baseConfig;
     }
     /**
      * Get the adapter configuration.
@@ -608,7 +616,17 @@ export class MCPSDKAdapter {
                         name: tool.name,
                         description: tool.description,
                         inputSchema: tool.inputSchema,
-                        handler: async (params) => tool.handler(params),
+                        handler: async (params) => {
+                            const result = await tool.handler(params);
+                            // Adapt ToolResponse to MCPToolResult by narrowing content type
+                            return {
+                                ...result,
+                                content: result.content.map(c => ({
+                                    ...c,
+                                    type: c.type
+                                }))
+                            };
+                        },
                     });
                 }
             }
@@ -620,7 +638,16 @@ export class MCPSDKAdapter {
                     name: tool.name,
                     description: tool.description,
                     inputSchema: tool.inputSchema,
-                    handler: async (params) => tool.handler(params),
+                    handler: async (params) => {
+                        const result = await tool.handler(params);
+                        return {
+                            ...result,
+                            content: result.content.map(c => ({
+                                ...c,
+                                type: c.type
+                            }))
+                        };
+                    },
                 });
             }
         }

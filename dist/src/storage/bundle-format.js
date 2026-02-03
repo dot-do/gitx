@@ -11,14 +11,15 @@
  * +----------------+
  * | ...            |
  * +----------------+
- * | Index          |  - Array of {oid, offset, size, type}
+ * | Index          |  - Array of {sha, offset, size, type}
  * +----------------+
  */
+import { GitXError } from '../errors';
 // Constants
 export const BUNDLE_MAGIC = 'BNDL';
 export const BUNDLE_VERSION = 1;
 export const BUNDLE_HEADER_SIZE = 64;
-export const BUNDLE_INDEX_ENTRY_SIZE = 33; // 20 (OID binary SHA-1) + 8 (offset) + 4 (size) + 1 (type)
+export const BUNDLE_INDEX_ENTRY_SIZE = 33; // 20 (SHA binary) + 8 (offset) + 4 (size) + 1 (type)
 // Object types
 export var BundleObjectType;
 (function (BundleObjectType) {
@@ -28,39 +29,39 @@ export var BundleObjectType;
     BundleObjectType[BundleObjectType["TAG"] = 4] = "TAG";
 })(BundleObjectType || (BundleObjectType = {}));
 // Error classes
-export class BundleFormatError extends Error {
+export class BundleFormatError extends GitXError {
     constructor(message) {
-        super(message);
+        super(message, 'BUNDLE_FORMAT_ERROR');
         this.name = 'BundleFormatError';
     }
 }
-export class BundleCorruptedError extends Error {
+export class BundleCorruptedError extends GitXError {
     constructor(message) {
-        super(message);
+        super(message, 'BUNDLE_CORRUPTED');
         this.name = 'BundleCorruptedError';
     }
 }
-export class BundleIndexError extends Error {
+export class BundleIndexError extends GitXError {
     constructor(message) {
-        super(message);
+        super(message, 'BUNDLE_INDEX_ERROR');
         this.name = 'BundleIndexError';
     }
 }
 // Helper functions
 /**
- * Convert hex OID string (40 chars) to binary bytes (20 bytes)
+ * Convert hex SHA string (40 chars) to binary bytes (20 bytes)
  */
-function oidToBytes(oid) {
+function shaToBytes(sha) {
     const bytes = new Uint8Array(20);
     for (let i = 0; i < 40; i += 2) {
-        bytes[i / 2] = parseInt(oid.slice(i, i + 2), 16) || 0;
+        bytes[i / 2] = parseInt(sha.slice(i, i + 2), 16) || 0;
     }
     return bytes;
 }
 /**
- * Convert binary bytes (20 bytes) to hex OID string (40 chars)
+ * Convert binary bytes (20 bytes) to hex SHA string (40 chars)
  */
-function bytesToOid(bytes) {
+function bytesToSha(bytes) {
     return Array.from(bytes)
         .map((b) => b.toString(16).padStart(2, '0'))
         .join('');
@@ -202,17 +203,17 @@ export function parseBundleIndex(data, entryCount) {
         throw new BundleIndexError(`Entry count mismatch: expected ${entryCount} entries (${expectedSize} bytes), but index data is only ${data.length} bytes`);
     }
     const entries = [];
-    const seenOids = new Set();
+    const seenShas = new Set();
     for (let i = 0; i < entryCount; i++) {
         const base = i * BUNDLE_INDEX_ENTRY_SIZE;
-        // Parse OID (20 bytes binary SHA-1)
-        const oidBytes = data.slice(base, base + 20);
-        const oid = bytesToOid(oidBytes);
-        // Check for duplicate OIDs
-        if (seenOids.has(oid)) {
-            throw new BundleIndexError(`Duplicate OID found in index: ${oid}`);
+        // Parse SHA (20 bytes binary SHA-1)
+        const shaBytes = data.slice(base, base + 20);
+        const sha = bytesToSha(shaBytes);
+        // Check for duplicate SHAs
+        if (seenShas.has(sha)) {
+            throw new BundleIndexError(`Duplicate SHA found in index: ${sha}`);
         }
-        seenOids.add(oid);
+        seenShas.add(sha);
         // Parse offset (8 bytes, uint64 BE) - starts at byte 20
         const view = new DataView(data.buffer, data.byteOffset + base + 20, 8);
         const offset = Number(view.getBigUint64(0, false));
@@ -226,10 +227,10 @@ export function parseBundleIndex(data, entryCount) {
         if (type < 1 || type > 4) {
             throw new BundleIndexError(`Invalid object type: ${type}`);
         }
-        entries.push({ oid, offset, size, type });
+        entries.push({ sha, offset, size, type: type });
     }
-    // Sort entries by OID for binary search
-    entries.sort((a, b) => a.oid.localeCompare(b.oid));
+    // Sort entries by SHA for binary search
+    entries.sort((a, b) => a.sha.localeCompare(b.sha));
     return entries;
 }
 /** Serializes an array of bundle index entries into raw bytes. */
@@ -237,15 +238,15 @@ export function createBundleIndex(entries) {
     if (entries.length === 0) {
         return new Uint8Array(0);
     }
-    // Sort entries by OID
-    const sortedEntries = [...entries].sort((a, b) => a.oid.localeCompare(b.oid));
+    // Sort entries by SHA
+    const sortedEntries = [...entries].sort((a, b) => a.sha.localeCompare(b.sha));
     const indexData = new Uint8Array(sortedEntries.length * BUNDLE_INDEX_ENTRY_SIZE);
     for (let i = 0; i < sortedEntries.length; i++) {
         const entry = sortedEntries[i];
         const base = i * BUNDLE_INDEX_ENTRY_SIZE;
-        // OID (20 bytes binary SHA-1)
-        const oidBytes = oidToBytes(entry.oid);
-        indexData.set(oidBytes, base);
+        // SHA (20 bytes binary SHA-1)
+        const shaBytes = shaToBytes(entry.sha);
+        indexData.set(shaBytes, base);
         // Offset (8 bytes, uint64 BE) - starts at byte 20
         const view = new DataView(indexData.buffer, base + 20, 8);
         view.setBigUint64(0, BigInt(entry.offset), false);
@@ -259,8 +260,8 @@ export function createBundleIndex(entries) {
     }
     return indexData;
 }
-/** Performs a binary search for an entry by OID in a sorted index. */
-export function lookupEntryByOid(entries, oid) {
+/** Performs a binary search for an entry by SHA in a sorted index. */
+export function lookupEntryBySha(entries, sha) {
     if (entries.length === 0)
         return null;
     // Binary search
@@ -268,9 +269,10 @@ export function lookupEntryByOid(entries, oid) {
     let right = entries.length - 1;
     while (left <= right) {
         const mid = Math.floor((left + right) / 2);
-        const cmp = oid.localeCompare(entries[mid].oid);
+        const midEntry = entries[mid];
+        const cmp = sha.localeCompare(midEntry.sha);
         if (cmp === 0) {
-            return entries[mid];
+            return midEntry;
         }
         else if (cmp < 0) {
             right = mid - 1;
@@ -281,7 +283,7 @@ export function lookupEntryByOid(entries, oid) {
     }
     return null;
 }
-/** Creates a complete bundle from an array of git objects, sorted by OID. */
+/** Creates a complete bundle from an array of git objects, sorted by SHA. */
 export function createBundle(objects) {
     if (objects.length === 0) {
         // Empty bundle: just header (64 bytes)
@@ -295,8 +297,8 @@ export function createBundle(objects) {
         header.set(bundleChecksum, 48);
         return header;
     }
-    // Sort objects by OID for consistent ordering
-    const sortedObjects = [...objects].sort((a, b) => a.oid.localeCompare(b.oid));
+    // Sort objects by SHA for consistent ordering
+    const sortedObjects = [...objects].sort((a, b) => a.sha.localeCompare(b.sha));
     // Calculate data section size
     let dataSize = 0;
     for (const obj of sortedObjects) {
@@ -322,7 +324,7 @@ export function createBundle(objects) {
         dataSection.set(obj.data, offset);
         // Create index entry with offset relative to header end (data section start)
         entries.push({
-            oid: obj.oid,
+            sha: obj.sha,
             offset: BUNDLE_HEADER_SIZE + offset, // Absolute offset from bundle start
             size: obj.data.length,
             type: obj.type
@@ -382,7 +384,7 @@ export function parseBundle(data, options) {
         for (const entry of entries) {
             // Check that entry offset and size are within bounds
             if (entry.offset + entry.size > header.indexOffset) {
-                throw new BundleCorruptedError(`Entry ${entry.oid} extends beyond data section: offset=${entry.offset}, size=${entry.size}, indexOffset=${header.indexOffset}`);
+                throw new BundleCorruptedError(`Entry ${entry.sha} extends beyond data section: offset=${entry.offset}, size=${entry.size}, indexOffset=${header.indexOffset}`);
             }
         }
         // Verify the bundle data integrity by checking if re-creating index entries matches
@@ -390,7 +392,7 @@ export function parseBundle(data, options) {
         for (const entry of entries) {
             // Entries should be contiguous starting from header end
             if (entry.offset < BUNDLE_HEADER_SIZE || entry.offset >= header.indexOffset) {
-                throw new BundleCorruptedError(`Entry ${entry.oid} has invalid offset ${entry.offset}`);
+                throw new BundleCorruptedError(`Entry ${entry.sha} has invalid offset ${entry.offset}`);
             }
         }
         // Verify data integrity by re-computing the bundle structure
@@ -399,7 +401,7 @@ export function parseBundle(data, options) {
         let expectedOffset = BUNDLE_HEADER_SIZE;
         for (const entry of sortedByOffset) {
             if (entry.offset !== expectedOffset) {
-                throw new BundleCorruptedError(`Data section integrity error: expected entry at offset ${expectedOffset}, but found entry ${entry.oid} at offset ${entry.offset}`);
+                throw new BundleCorruptedError(`Data section integrity error: expected entry at offset ${expectedOffset}, but found entry ${entry.sha} at offset ${entry.offset}`);
             }
             expectedOffset += entry.size;
         }
@@ -423,25 +425,25 @@ export class BundleReader {
     get entryCount() {
         return this.bundle.header.entryCount;
     }
-    readObject(oid) {
-        const entry = lookupEntryByOid(this.bundle.entries, oid);
+    readObject(sha) {
+        const entry = lookupEntryBySha(this.bundle.entries, sha);
         if (!entry)
             return null;
         const objectData = this.bundle.data.slice(entry.offset, entry.offset + entry.size);
         return {
-            oid: entry.oid,
+            sha: entry.sha,
             type: entry.type,
             data: objectData
         };
     }
-    hasObject(oid) {
-        return lookupEntryByOid(this.bundle.entries, oid) !== null;
+    hasObject(sha) {
+        return lookupEntryBySha(this.bundle.entries, sha) !== null;
     }
-    listOids() {
-        return this.bundle.entries.map((e) => e.oid);
+    listShas() {
+        return this.bundle.entries.map((e) => e.sha);
     }
-    getEntry(oid) {
-        return lookupEntryByOid(this.bundle.entries, oid);
+    getEntry(sha) {
+        return lookupEntryBySha(this.bundle.entries, sha);
     }
     [Symbol.iterator]() {
         let index = 0;
@@ -457,7 +459,7 @@ export class BundleReader {
                 return {
                     done: false,
                     value: {
-                        oid: entry.oid,
+                        sha: entry.sha,
                         type: entry.type,
                         data: objectData
                     }
@@ -480,16 +482,16 @@ export class BundleWriter {
     get estimatedSize() {
         return this.currentSize + this.objects.size * BUNDLE_INDEX_ENTRY_SIZE;
     }
-    addObject(oid, type, data) {
-        if (this.objects.has(oid)) {
-            throw new Error(`Duplicate OID: ${oid}`);
+    addObject(sha, type, data) {
+        if (this.objects.has(sha)) {
+            throw new Error(`Duplicate SHA: ${sha}`);
         }
         const newEntrySize = data.length + BUNDLE_INDEX_ENTRY_SIZE;
         const newTotalSize = this.currentSize + newEntrySize;
         if (newTotalSize > this.maxSize) {
             throw new Error(`Bundle size limit exceeded: ${newTotalSize} > ${this.maxSize}`);
         }
-        this.objects.set(oid, { type, data });
+        this.objects.set(sha, { type, data });
         this.currentSize += data.length;
     }
     isFull(additionalBytes) {
@@ -500,8 +502,8 @@ export class BundleWriter {
         return projectedSize > this.maxSize;
     }
     build() {
-        const objectsArray = Array.from(this.objects.entries()).map(([oid, obj]) => ({
-            oid,
+        const objectsArray = Array.from(this.objects.entries()).map(([sha, obj]) => ({
+            sha,
             type: obj.type,
             data: obj.data
         }));

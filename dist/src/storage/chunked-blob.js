@@ -17,8 +17,10 @@
  * @module storage/chunked-blob
  */
 import { CHUNK_SIZE, CHUNKED_BLOB_PREFIX, calculateChunkCount, shouldChunk, getChunkRange, getMetadataKey } from './chunk-utils';
+import { StorageError } from '../errors';
 // Re-export constants and types for backward compatibility
 export { CHUNK_SIZE, CHUNKED_BLOB_PREFIX };
+const encoder = new TextEncoder();
 // ============================================================================
 // Implementation
 // ============================================================================
@@ -27,7 +29,7 @@ export { CHUNK_SIZE, CHUNKED_BLOB_PREFIX };
  * Git format: "blob {size}\0{content}"
  */
 async function computeBlobSha(content) {
-    const header = new TextEncoder().encode(`blob ${content.length}\0`);
+    const header = encoder.encode(`blob ${content.length}\0`);
     const data = new Uint8Array(header.length + content.length);
     data.set(header);
     data.set(content, header.length);
@@ -164,7 +166,7 @@ export function createChunkedBlobStorage() {
         for (const key of record.chunkKeys) {
             const chunk = chunks.get(key);
             if (!chunk) {
-                throw new Error(`Missing chunk: ${key}`);
+                throw new StorageError(`Missing chunk: ${key}`, 'NOT_FOUND');
             }
             result.set(chunk, offset);
             offset += chunk.length;
@@ -181,16 +183,16 @@ export function createChunkedBlobStorage() {
         }
         // Validate range
         if (offset < 0) {
-            throw new Error(`Invalid offset: ${offset} must be non-negative`);
+            throw new StorageError(`Invalid offset: ${offset} must be non-negative`, 'INVALID_DATA');
         }
         if (length < 0) {
-            throw new Error(`Invalid length: ${length} must be non-negative`);
+            throw new StorageError(`Invalid length: ${length} must be non-negative`, 'INVALID_DATA');
         }
         if (offset >= record.totalSize) {
-            throw new Error(`Range out of bounds: offset=${offset} exceeds size=${record.totalSize}`);
+            throw new StorageError(`Range out of bounds: offset=${offset} exceeds size=${record.totalSize}`, 'INVALID_DATA');
         }
         if (offset + length > record.totalSize) {
-            throw new Error(`Range out of bounds: offset=${offset} + length=${length} exceeds size=${record.totalSize}`);
+            throw new StorageError(`Range out of bounds: offset=${offset} + length=${length} exceeds size=${record.totalSize}`, 'INVALID_DATA');
         }
         // Handle empty read
         if (length === 0) {
@@ -199,7 +201,7 @@ export function createChunkedBlobStorage() {
         // Handle non-chunked blob
         if (!record.isChunked) {
             if (!record.data) {
-                throw new Error(`Missing data for non-chunked blob: ${sha}`);
+                throw new StorageError(`Missing data for non-chunked blob: ${sha}`, 'NOT_FOUND');
             }
             return record.data.slice(offset, offset + length);
         }
@@ -211,7 +213,7 @@ export function createChunkedBlobStorage() {
         for (const key of neededKeys) {
             const chunk = chunks.get(key);
             if (!chunk) {
-                throw new Error(`Missing chunk: ${key}`);
+                throw new StorageError(`Missing chunk: ${key}`, 'NOT_FOUND');
             }
             chunkData.push(chunk);
         }

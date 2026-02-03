@@ -39,6 +39,7 @@ import {
   type BundleReaderConfig,
 } from '../storage/bundle/reader'
 import { BundleObjectType } from '../storage/bundle/format'
+import { GitXError } from '../errors'
 
 // ============================================================================
 // Types and Interfaces
@@ -430,14 +431,12 @@ const SCHEMA = `
 /**
  * Base class for filesystem errors.
  */
-class FsError extends Error {
-  code: string
+class FsError extends GitXError {
   path?: string
 
   constructor(code: string, message: string, path?: string) {
-    super(message)
+    super(message, code)
     this.name = 'FsError'
-    this.code = code
     if (path !== undefined) {
       this.path = path
     }

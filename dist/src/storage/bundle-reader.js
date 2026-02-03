@@ -8,10 +8,11 @@
  * - LRU cache eviction for bundle indices
  */
 import { BundleReader, BundleFormatError } from './bundle-format';
+import { GitXError } from '../errors';
 // Error classes
-export class BundleReaderError extends Error {
+export class BundleReaderError extends GitXError {
     constructor(message) {
-        super(message);
+        super(message, 'BUNDLE_READER_ERROR');
         this.name = 'BundleReaderError';
     }
 }
@@ -135,27 +136,27 @@ export class BundleReaderService {
             this.cache.delete(oldest.value);
         }
     }
-    validateOidLength(oid) {
-        if (oid.length !== 40) {
-            throw new BundleReaderError(`Invalid OID length: expected 40, got ${oid.length}`);
+    validateShaLength(sha) {
+        if (sha.length !== 40) {
+            throw new BundleReaderError(`Invalid SHA length: expected 40, got ${sha.length}`);
         }
     }
     /**
-     * Read a single object from a bundle by OID
+     * Read a single object from a bundle by SHA
      */
-    async readObject(bundlePath, oid) {
-        this.validateOidLength(oid);
+    async readObject(bundlePath, sha) {
+        this.validateShaLength(sha);
         const cached = await this.loadBundle(bundlePath);
-        return cached.reader.readObject(oid);
+        return cached.reader.readObject(sha);
     }
     /**
      * Read a range of bytes from an object
      */
-    async readObjectRange(bundlePath, oid, start, end) {
+    async readObjectRange(bundlePath, sha, start, end) {
         const cached = await this.loadBundle(bundlePath);
-        const entry = cached.reader.getEntry(oid);
+        const entry = cached.reader.getEntry(sha);
         if (!entry) {
-            throw new BundleReaderError(`Object not found: ${oid}`);
+            throw new BundleReaderError(`Object not found: ${sha}`);
         }
         const totalSize = entry.size;
         // Clamp start to valid range
@@ -171,7 +172,7 @@ export class BundleReaderService {
         // Handle out-of-bounds start
         if (actualStart >= totalSize) {
             return {
-                oid,
+                sha,
                 type: entry.type,
                 totalSize,
                 offset: actualStart,
@@ -180,14 +181,14 @@ export class BundleReaderService {
             };
         }
         // Read the full object and slice
-        const fullObject = cached.reader.readObject(oid);
+        const fullObject = cached.reader.readObject(sha);
         if (!fullObject) {
-            throw new BundleReaderError(`Object not found: ${oid}`);
+            throw new BundleReaderError(`Object not found: ${sha}`);
         }
         const data = fullObject.data.slice(actualStart, actualEnd);
         const truncated = end !== undefined && end > totalSize;
         return {
-            oid,
+            sha,
             type: entry.type,
             totalSize,
             offset: actualStart,
@@ -198,38 +199,38 @@ export class BundleReaderService {
     /**
      * Batch read multiple objects from a bundle
      */
-    async readObjectsBatch(bundlePath, oids) {
-        if (oids.length === 0) {
+    async readObjectsBatch(bundlePath, shas) {
+        if (shas.length === 0) {
             return [];
         }
         const cached = await this.loadBundle(bundlePath);
         const results = [];
-        for (const oid of oids) {
-            const obj = cached.reader.readObject(oid);
+        for (const sha of shas) {
+            const obj = cached.reader.readObject(sha);
             results.push(obj);
         }
         return results;
     }
     /**
-     * List all OIDs in a bundle
+     * List all SHAs in a bundle
      */
-    async listOids(bundlePath) {
+    async listShas(bundlePath) {
         const cached = await this.loadBundle(bundlePath);
-        return cached.reader.listOids();
+        return cached.reader.listShas();
     }
     /**
      * Check if an object exists in a bundle
      */
-    async hasObject(bundlePath, oid) {
+    async hasObject(bundlePath, sha) {
         const cached = await this.loadBundle(bundlePath);
-        return cached.reader.hasObject(oid);
+        return cached.reader.hasObject(sha);
     }
     /**
      * Get entry metadata without reading the full object data
      */
-    async getEntry(bundlePath, oid) {
+    async getEntry(bundlePath, sha) {
         const cached = await this.loadBundle(bundlePath);
-        return cached.reader.getEntry(oid);
+        return cached.reader.getEntry(sha);
     }
     /**
      * Get cache statistics

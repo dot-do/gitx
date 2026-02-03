@@ -45,6 +45,7 @@
  * )
  */
 import { type MCPToolResult } from './tools';
+import { GitXError } from '../errors';
 /**
  * JSON-RPC 2.0 error codes and MCP-specific error codes.
  *
@@ -113,9 +114,9 @@ export declare enum MCPErrorCode {
  * const jsonError = error.toJSON()
  * // { code: -32602, message: 'Missing required field' }
  */
-export declare class MCPError extends Error {
-    /** The MCP error code */
-    code: MCPErrorCode;
+export declare class MCPError extends GitXError {
+    /** The MCP error code (numeric) */
+    readonly mcpCode: MCPErrorCode;
     /** Optional additional error data */
     data?: unknown;
     /**
@@ -413,6 +414,8 @@ export declare class MCPAdapter {
     private resources;
     /** @internal */
     private prompts;
+    /** @internal Build a success response with proper id handling */
+    private successResponse;
     /**
      * Create a new MCP adapter instance.
      *

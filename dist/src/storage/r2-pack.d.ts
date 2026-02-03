@@ -49,6 +49,7 @@
  * });
  * ```
  */
+import { GitXError } from '../errors';
 /**
  * Configuration options for R2PackStorage.
  *
@@ -552,9 +553,7 @@ export interface ListPackfilesResult {
  * }
  * ```
  */
-export declare class R2PackError extends Error {
-    readonly code: 'NOT_FOUND' | 'LOCKED' | 'INVALID_DATA' | 'CHECKSUM_MISMATCH' | 'NETWORK_ERROR';
-    readonly packId?: string | undefined;
+export declare class R2PackError extends GitXError {
     /**
      * Creates a new R2PackError.
      *
@@ -562,7 +561,9 @@ export declare class R2PackError extends Error {
      * @param code - Error code for programmatic handling
      * @param packId - Optional pack ID related to the error
      */
-    constructor(message: string, code: 'NOT_FOUND' | 'LOCKED' | 'INVALID_DATA' | 'CHECKSUM_MISMATCH' | 'NETWORK_ERROR', packId?: string | undefined);
+    readonly r2Code: 'NOT_FOUND' | 'LOCKED' | 'INVALID_DATA' | 'CHECKSUM_MISMATCH' | 'NETWORK_ERROR';
+    readonly packId?: string | undefined;
+    constructor(message: string, code: 'NOT_FOUND' | 'LOCKED' | 'INVALID_DATA' | 'CHECKSUM_MISMATCH' | 'NETWORK_ERROR', packId?: string);
 }
 /**
  * R2 Packfile Storage class.

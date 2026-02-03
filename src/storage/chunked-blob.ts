@@ -27,6 +27,7 @@ import {
   type ChunkedWriteResult,
   type ChunkMetadata
 } from './chunk-utils'
+import { StorageError } from '../errors'
 
 // Re-export constants and types for backward compatibility
 export { CHUNK_SIZE, CHUNKED_BLOB_PREFIX }
@@ -275,7 +276,7 @@ export function createChunkedBlobStorage(): ChunkedBlobStorage {
     for (const key of record.chunkKeys) {
       const chunk = chunks.get(key)
       if (!chunk) {
-        throw new Error(`Missing chunk: ${key}`)
+        throw new StorageError(`Missing chunk: ${key}`, 'NOT_FOUND')
       }
       result.set(chunk, offset)
       offset += chunk.length
@@ -299,19 +300,21 @@ export function createChunkedBlobStorage(): ChunkedBlobStorage {
 
     // Validate range
     if (offset < 0) {
-      throw new Error(`Invalid offset: ${offset} must be non-negative`)
+      throw new StorageError(`Invalid offset: ${offset} must be non-negative`, 'INVALID_DATA')
     }
     if (length < 0) {
-      throw new Error(`Invalid length: ${length} must be non-negative`)
+      throw new StorageError(`Invalid length: ${length} must be non-negative`, 'INVALID_DATA')
     }
     if (offset >= record.totalSize) {
-      throw new Error(
-        `Range out of bounds: offset=${offset} exceeds size=${record.totalSize}`
+      throw new StorageError(
+        `Range out of bounds: offset=${offset} exceeds size=${record.totalSize}`,
+        'INVALID_DATA'
       )
     }
     if (offset + length > record.totalSize) {
-      throw new Error(
-        `Range out of bounds: offset=${offset} + length=${length} exceeds size=${record.totalSize}`
+      throw new StorageError(
+        `Range out of bounds: offset=${offset} + length=${length} exceeds size=${record.totalSize}`,
+        'INVALID_DATA'
       )
     }
 
@@ -323,7 +326,7 @@ export function createChunkedBlobStorage(): ChunkedBlobStorage {
     // Handle non-chunked blob
     if (!record.isChunked) {
       if (!record.data) {
-        throw new Error(`Missing data for non-chunked blob: ${sha}`)
+        throw new StorageError(`Missing data for non-chunked blob: ${sha}`, 'NOT_FOUND')
       }
       return record.data.slice(offset, offset + length)
     }
@@ -338,7 +341,7 @@ export function createChunkedBlobStorage(): ChunkedBlobStorage {
     for (const key of neededKeys) {
       const chunk = chunks.get(key)
       if (!chunk) {
-        throw new Error(`Missing chunk: ${key}`)
+        throw new StorageError(`Missing chunk: ${key}`, 'NOT_FOUND')
       }
       chunkData.push(chunk)
     }

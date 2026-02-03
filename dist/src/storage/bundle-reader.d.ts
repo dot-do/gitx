@@ -9,6 +9,7 @@
  */
 import type { StorageBackend } from './backend';
 import { type BundleObjectType, type BundleIndexEntry, type BundleObject } from './bundle-format';
+import { GitXError } from '../errors';
 export type { BundleObjectType, BundleIndexEntry, BundleObject };
 /**
  * Options for configuring the BundleReaderService
@@ -25,8 +26,8 @@ export interface BundleReaderOptions {
  * Result of a range read operation
  */
 export interface RangeReadResult {
-    /** Object ID */
-    oid: string;
+    /** 40-character hex SHA-1 identifier */
+    sha: string;
     /** Object type */
     type: BundleObjectType;
     /** Total size of the object in bytes */
@@ -57,7 +58,7 @@ export interface BundleReaderCacheStats {
     /** Hit rate as a percentage (0-100) */
     hitRate: number;
 }
-export declare class BundleReaderError extends Error {
+export declare class BundleReaderError extends GitXError {
     constructor(message: string);
 }
 export declare class BundleNotFoundError extends BundleReaderError {
@@ -91,31 +92,31 @@ export declare class BundleReaderService {
     private loadBundle;
     private loadBundleFromStorage;
     private evictIfNeeded;
-    private validateOidLength;
+    private validateShaLength;
     /**
-     * Read a single object from a bundle by OID
+     * Read a single object from a bundle by SHA
      */
-    readObject(bundlePath: string, oid: string): Promise<BundleObject | null>;
+    readObject(bundlePath: string, sha: string): Promise<BundleObject | null>;
     /**
      * Read a range of bytes from an object
      */
-    readObjectRange(bundlePath: string, oid: string, start: number, end?: number): Promise<RangeReadResult>;
+    readObjectRange(bundlePath: string, sha: string, start: number, end?: number): Promise<RangeReadResult>;
     /**
      * Batch read multiple objects from a bundle
      */
-    readObjectsBatch(bundlePath: string, oids: string[]): Promise<BatchReadResult>;
+    readObjectsBatch(bundlePath: string, shas: string[]): Promise<BatchReadResult>;
     /**
-     * List all OIDs in a bundle
+     * List all SHAs in a bundle
      */
-    listOids(bundlePath: string): Promise<string[]>;
+    listShas(bundlePath: string): Promise<string[]>;
     /**
      * Check if an object exists in a bundle
      */
-    hasObject(bundlePath: string, oid: string): Promise<boolean>;
+    hasObject(bundlePath: string, sha: string): Promise<boolean>;
     /**
      * Get entry metadata without reading the full object data
      */
-    getEntry(bundlePath: string, oid: string): Promise<BundleIndexEntry | null>;
+    getEntry(bundlePath: string, sha: string): Promise<BundleIndexEntry | null>;
     /**
      * Get cache statistics
      */

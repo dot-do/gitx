@@ -18,8 +18,9 @@ import {
   type BundleObjectType,
   type Bundle,
   parseBundle,
-  lookupEntryByOid,
+  lookupEntryBySha,
 } from './format'
+import { GitXError } from '../../errors'
 
 // ============================================================================
 // Types
@@ -43,7 +44,8 @@ export interface BundleReaderConfig {
 
 /** Result of a range read */
 export interface RangeReadResult {
-  oid: string
+  /** 40-character hex SHA-1 identifier */
+  sha: string
   type: BundleObjectType
   totalSize: number
   offset: number
@@ -61,9 +63,9 @@ export interface BundleReaderCacheStats {
 }
 
 /** Error for reader operations */
-export class BundleReaderError extends Error {
+export class BundleReaderError extends GitXError {
   constructor(message: string) {
-    super(message)
+    super(message, 'BUNDLE_READER_ERROR')
     this.name = 'BundleReaderError'
   }
 }
@@ -98,30 +100,30 @@ export class InMemoryBundleReader implements Iterable<BundleObject> {
     return this.bundle.header.entryCount
   }
 
-  /** Read a single object by OID */
-  readObject(oid: string): BundleObject | null {
-    const entry = lookupEntryByOid(this.bundle.entries, oid)
+  /** Read a single object by SHA */
+  readObject(sha: string): BundleObject | null {
+    const entry = lookupEntryBySha(this.bundle.entries, sha)
     if (!entry) return null
     return {
-      oid: entry.oid,
+      sha: entry.sha,
       type: entry.type,
       data: this.bundle.data.slice(entry.offset, entry.offset + entry.size),
     }
   }
 
   /** Check if an object exists in the bundle */
-  hasObject(oid: string): boolean {
-    return lookupEntryByOid(this.bundle.entries, oid) !== null
+  hasObject(sha: string): boolean {
+    return lookupEntryBySha(this.bundle.entries, sha) !== null
   }
 
-  /** List all OIDs in sorted order */
-  listOids(): string[] {
-    return this.bundle.entries.map((e) => e.oid)
+  /** List all SHAs in sorted order */
+  listShas(): string[] {
+    return this.bundle.entries.map((e) => e.sha)
   }
 
-  /** Get index entry metadata for an OID without reading data */
-  getEntry(oid: string): BundleIndexEntry | null {
-    return lookupEntryByOid(this.bundle.entries, oid)
+  /** Get index entry metadata for a SHA without reading data */
+  getEntry(sha: string): BundleIndexEntry | null {
+    return lookupEntryBySha(this.bundle.entries, sha)
   }
 
   /** Iterate over all objects in the bundle */
@@ -136,7 +138,7 @@ export class InMemoryBundleReader implements Iterable<BundleObject> {
         return {
           done: false,
           value: {
-            oid: entry.oid,
+            sha: entry.sha,
             type: entry.type,
             data: data.slice(entry.offset, entry.offset + entry.size),
           },
@@ -192,38 +194,38 @@ export class R2BundleReader {
     }
   }
 
-  /** Read a single object from a bundle by OID */
-  async readObject(bundleKey: string, oid: string): Promise<BundleObject | null> {
+  /** Read a single object from a bundle by SHA */
+  async readObject(bundleKey: string, sha: string): Promise<BundleObject | null> {
     const cached = await this.loadBundle(bundleKey)
-    return cached.reader.readObject(oid)
+    return cached.reader.readObject(sha)
   }
 
   /** Read a byte range from an object */
   async readObjectRange(
     bundleKey: string,
-    oid: string,
+    sha: string,
     start: number,
     end?: number
   ): Promise<RangeReadResult> {
     // If storage supports range reads and bundle is not cached, use range read
     // Otherwise fall back to full bundle load
     const cached = await this.loadBundle(bundleKey)
-    const entry = cached.reader.getEntry(oid)
-    if (!entry) throw new BundleReaderError(`Object not found: ${oid}`)
+    const entry = cached.reader.getEntry(sha)
+    if (!entry) throw new BundleReaderError(`Object not found: ${sha}`)
 
     const totalSize = entry.size
     const actualStart = Math.min(Math.max(0, start), totalSize)
     const actualEnd = end !== undefined ? Math.min(Math.max(actualStart, end), totalSize) : totalSize
 
     if (actualStart >= totalSize) {
-      return { oid, type: entry.type, totalSize, offset: actualStart, data: new Uint8Array(0), truncated: false }
+      return { sha, type: entry.type, totalSize, offset: actualStart, data: new Uint8Array(0), truncated: false }
     }
 
-    const obj = cached.reader.readObject(oid)
-    if (!obj) throw new BundleReaderError(`Object not found: ${oid}`)
+    const obj = cached.reader.readObject(sha)
+    if (!obj) throw new BundleReaderError(`Object not found: ${sha}`)
 
     return {
-      oid,
+      sha,
       type: entry.type,
       totalSize,
       offset: actualStart,
@@ -233,28 +235,28 @@ export class R2BundleReader {
   }
 
   /** Batch read multiple objects from a single bundle */
-  async readObjectsBatch(bundleKey: string, oids: string[]): Promise<Array<BundleObject | null>> {
-    if (oids.length === 0) return []
+  async readObjectsBatch(bundleKey: string, shas: string[]): Promise<Array<BundleObject | null>> {
+    if (shas.length === 0) return []
     const cached = await this.loadBundle(bundleKey)
-    return oids.map((oid) => cached.reader.readObject(oid))
+    return shas.map((sha) => cached.reader.readObject(sha))
   }
 
   /** Check if an object exists in a bundle */
-  async hasObject(bundleKey: string, oid: string): Promise<boolean> {
+  async hasObject(bundleKey: string, sha: string): Promise<boolean> {
     const cached = await this.loadBundle(bundleKey)
-    return cached.reader.hasObject(oid)
+    return cached.reader.hasObject(sha)
   }
 
-  /** List all OIDs in a bundle */
-  async listOids(bundleKey: string): Promise<string[]> {
+  /** List all SHAs in a bundle */
+  async listShas(bundleKey: string): Promise<string[]> {
     const cached = await this.loadBundle(bundleKey)
-    return cached.reader.listOids()
+    return cached.reader.listShas()
   }
 
   /** Get index entry metadata without reading object data */
-  async getEntry(bundleKey: string, oid: string): Promise<BundleIndexEntry | null> {
+  async getEntry(bundleKey: string, sha: string): Promise<BundleIndexEntry | null> {
     const cached = await this.loadBundle(bundleKey)
-    return cached.reader.getEntry(oid)
+    return cached.reader.getEntry(sha)
   }
 
   /** Get cache statistics */

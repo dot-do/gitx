@@ -40,6 +40,7 @@
  */
 
 import type { StorageBackend } from '../storage/backend'
+import { GitXError } from '../errors'
 
 // ============================================================================
 // Types and Interfaces
@@ -176,7 +177,7 @@ export interface ResolvedRef {
  * }
  * ```
  */
-export class RefError extends Error {
+export class RefError extends GitXError {
   /**
    * Create a new RefError.
    *
@@ -186,10 +187,10 @@ export class RefError extends Error {
    */
   constructor(
     message: string,
-    public readonly code: RefErrorCode,
+    code: RefErrorCode,
     public readonly refName?: string
   ) {
-    super(message)
+    super(message, code)
     this.name = 'RefError'
   }
 }

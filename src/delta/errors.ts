@@ -4,9 +4,11 @@
  * @module delta/errors
  */
 
-export class DeltaError extends Error {
-  constructor(message: string) {
-    super(message)
+import { GitXError } from '../errors'
+
+export class DeltaError extends GitXError {
+  constructor(message: string, code: string = 'DELTA_ERROR') {
+    super(message, code)
     this.name = 'DeltaError'
   }
 }
@@ -16,7 +18,7 @@ export class DeltaVersionError extends DeltaError {
     public readonly version: number,
     public readonly maxVersion: number,
   ) {
-    super(`Invalid version ${version}: max is ${maxVersion}`)
+    super(`Invalid version ${version}: max is ${maxVersion}`, 'DELTA_VERSION_ERROR')
     this.name = 'DeltaVersionError'
   }
 }

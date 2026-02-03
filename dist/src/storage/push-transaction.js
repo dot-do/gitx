@@ -20,10 +20,11 @@
  * @module storage/push-transaction
  */
 import { checkBranchProtection } from '../do/branch-protection';
+import { GitXError } from '../errors';
 /**
  * Error thrown when the buffer size limit is exceeded.
  */
-export class BufferOverflowError extends Error {
+export class BufferOverflowError extends GitXError {
     /** Current buffer size in bytes */
     currentBytes;
     /** Maximum allowed buffer size in bytes */
@@ -32,7 +33,7 @@ export class BufferOverflowError extends Error {
     objectBytes;
     constructor(currentBytes, maxBytes, objectBytes) {
         super(`Buffer overflow: adding ${objectBytes} bytes would exceed limit ` +
-            `(current: ${currentBytes}, max: ${maxBytes})`);
+            `(current: ${currentBytes}, max: ${maxBytes})`, 'BUFFER_OVERFLOW');
         this.name = 'BufferOverflowError';
         this.currentBytes = currentBytes;
         this.maxBytes = maxBytes;
@@ -86,8 +87,12 @@ export class PushTransaction {
             }
             else {
                 // New: PushTransactionOptions
-                this.orphanCleanup = optionsOrCleanup.orphanCleanup;
-                this.refLog = optionsOrCleanup.refLog;
+                if (optionsOrCleanup.orphanCleanup !== undefined) {
+                    this.orphanCleanup = optionsOrCleanup.orphanCleanup;
+                }
+                if (optionsOrCleanup.refLog !== undefined) {
+                    this.refLog = optionsOrCleanup.refLog;
+                }
                 this.branchProtectionRules = optionsOrCleanup.branchProtectionRules ?? [];
                 if (optionsOrCleanup.maxBufferBytes !== undefined) {
                     this.maxBufferBytes = optionsOrCleanup.maxBufferBytes;

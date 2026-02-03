@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest'
-import { typedQuery, validateRow, validateRowKeys } from '../../src/utils/sql-validate'
+import {
+  typedQuery,
+  validateRow,
+  validateRowKeys,
+  validateTableName,
+  isValidTableName,
+  getValidTableNames,
+  SqlInjectionError,
+} from '../../src/utils/sql-validate'
 import type { SqlResult, RowValidator } from '../../src/utils/sql-validate'
 
 // ---------------------------------------------------------------------------
@@ -141,5 +149,95 @@ describe('typedQuery', () => {
 
     const bad = fakeResult([{ count: 'not a number' }])
     expect(() => typedQuery(bad, customValidator)).toThrow(TypeError)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// validateTableName (SQL Injection Protection)
+// ---------------------------------------------------------------------------
+
+describe('validateTableName', () => {
+  it('returns the table name unchanged when valid', () => {
+    expect(validateTableName('objects')).toBe('objects')
+    expect(validateTableName('refs')).toBe('refs')
+    expect(validateTableName('bloom_filter')).toBe('bloom_filter')
+    expect(validateTableName('sha_cache')).toBe('sha_cache')
+    expect(validateTableName('compaction_journal')).toBe('compaction_journal')
+    expect(validateTableName('write_buffer_wal')).toBe('write_buffer_wal')
+    expect(validateTableName('tier_migration_state')).toBe('tier_migration_state')
+    expect(validateTableName('compaction_retries')).toBe('compaction_retries')
+  })
+
+  it('throws SqlInjectionError for invalid table names', () => {
+    expect(() => validateTableName('invalid_table')).toThrow(SqlInjectionError)
+    expect(() => validateTableName('DROP TABLE objects')).toThrow(SqlInjectionError)
+    expect(() => validateTableName("objects'; DROP TABLE refs; --")).toThrow(SqlInjectionError)
+    expect(() => validateTableName('')).toThrow(SqlInjectionError)
+  })
+
+  it('throws with descriptive error message', () => {
+    try {
+      validateTableName('malicious_table')
+      expect.unreachable('should have thrown')
+    } catch (err) {
+      expect(err).toBeInstanceOf(SqlInjectionError)
+      expect((err as Error).message).toContain('malicious_table')
+      expect((err as Error).message).toContain('not in the allowlist')
+    }
+  })
+})
+
+// ---------------------------------------------------------------------------
+// isValidTableName
+// ---------------------------------------------------------------------------
+
+describe('isValidTableName', () => {
+  it('returns true for valid table names', () => {
+    expect(isValidTableName('objects')).toBe(true)
+    expect(isValidTableName('refs')).toBe(true)
+    expect(isValidTableName('bloom_filter')).toBe(true)
+  })
+
+  it('returns false for invalid table names', () => {
+    expect(isValidTableName('invalid_table')).toBe(false)
+    expect(isValidTableName('DROP TABLE objects')).toBe(false)
+    expect(isValidTableName('')).toBe(false)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// getValidTableNames
+// ---------------------------------------------------------------------------
+
+describe('getValidTableNames', () => {
+  it('returns a set containing all known table names', () => {
+    const tableNames = getValidTableNames()
+    expect(tableNames).toBeInstanceOf(Set)
+    expect(tableNames.has('objects')).toBe(true)
+    expect(tableNames.has('refs')).toBe(true)
+    expect(tableNames.has('bloom_filter')).toBe(true)
+    expect(tableNames.has('sha_cache')).toBe(true)
+    expect(tableNames.has('compaction_journal')).toBe(true)
+    expect(tableNames.has('write_buffer_wal')).toBe(true)
+    expect(tableNames.has('tier_migration_state')).toBe(true)
+    expect(tableNames.has('tier_migration_history')).toBe(true)
+    expect(tableNames.has('compaction_retries')).toBe(true)
+  })
+
+  it('includes all schema tables', () => {
+    const tableNames = getValidTableNames()
+    // Main schema tables
+    expect(tableNames.has('object_index')).toBe(true)
+    expect(tableNames.has('hot_objects')).toBe(true)
+    expect(tableNames.has('wal')).toBe(true)
+    expect(tableNames.has('git')).toBe(true)
+    expect(tableNames.has('git_branches')).toBe(true)
+    expect(tableNames.has('git_content')).toBe(true)
+    expect(tableNames.has('exec')).toBe(true)
+    expect(tableNames.has('bundle_index')).toBe(true)
+    expect(tableNames.has('bundle_metadata')).toBe(true)
+    expect(tableNames.has('branch_protection')).toBe(true)
+    // SQLite system table
+    expect(tableNames.has('sqlite_master')).toBe(true)
   })
 })

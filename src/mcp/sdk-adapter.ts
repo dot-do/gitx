@@ -48,6 +48,7 @@
  */
 
 import { gitTools, type MCPToolResult, createGitBindingFromContext, createGitTools, getRepositoryContext } from './tools'
+import { GitXError } from '../errors'
 
 /**
  * MCP SDK Error codes - JSON-RPC 2.0 standard codes and MCP-specific codes.
@@ -97,9 +98,9 @@ export enum MCPSDKErrorCode {
  *   'Tool "unknown" not found'
  * )
  */
-export class MCPSDKError extends Error {
-  /** The error code */
-  code: MCPSDKErrorCode
+export class MCPSDKError extends GitXError {
+  /** The SDK error code */
+  readonly sdkCode: MCPSDKErrorCode
   /** Optional additional error data */
   data?: unknown
 
@@ -110,8 +111,8 @@ export class MCPSDKError extends Error {
    * @param data - Optional additional data
    */
   constructor(code: MCPSDKErrorCode, message: string, data?: unknown) {
-    super(message)
-    this.code = code
+    super(message, String(code))
+    this.sdkCode = code
     this.data = data
     this.name = 'MCPSDKError'
   }
@@ -122,7 +123,7 @@ export class MCPSDKError extends Error {
    */
   toJSONRPC(): { code: number; message: string; data?: unknown } {
     const result: { code: number; message: string; data?: unknown } = {
-      code: this.code,
+      code: this.sdkCode,
       message: this.message,
     }
     if (this.data !== undefined) {

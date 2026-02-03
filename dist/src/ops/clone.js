@@ -36,6 +36,9 @@ import { parseCapabilities } from '../wire/smart-http';
 import { PackObjectType, parsePackHeader, decodeTypeAndSize, packObjectTypeToString } from '../pack/format';
 import { applyDelta } from '../pack/delta';
 import * as pako from 'pako';
+import { WireError, StorageError } from '../errors';
+import { PACK_HEADER_SIZE, SHA1_BYTES, UNPACK_PROGRESS_INTERVAL, VARINT_VALUE_MASK, VARINT_CONTINUE_FLAG, VARINT_BITS_PER_BYTE, ZLIB_HEADER_SIZE, ZLIB_ADLER32_SIZE, ZLIB_HEADER_CHECK_DIVISOR, ZLIB_CMF_MULTIPLIER, COMPRESSED_SIZE_MULTIPLIER, COMPRESSED_SIZE_PADDING, ESTIMATED_COMPRESSION_RATIO, PKT_LINE_LENGTH_SIZE, PKT_LINE_MIN_LENGTH, SIDEBAND_MIN_LENGTH, SIDEBAND_PACK_CHECK_SIZE, PACK_SIGNATURE_SIZE, HEX_RADIX, SIDEBAND_CHANNEL_PACK, SIDEBAND_CHANNEL_ERROR, DEBUG_HEX_BYTES, HEX_BYTE_PAD_WIDTH, } from '../constants';
+const decoder = new TextDecoder();
 // ============================================================================
 // URL Parsing
 // ============================================================================
@@ -74,17 +77,23 @@ export function parseCloneUrl(url) {
     if (url.match(/^[^@]+@[^:]+:/)) {
         const match = url.match(/^([^@]+)@([^:]+):(.+)$/);
         if (!match) {
-            throw new Error(`Invalid SSH URL format: ${url}`);
+            throw new WireError(`Invalid SSH URL format: ${url}`, 'INVALID_COMMAND');
         }
         const [, username, host, path] = match;
-        return {
+        if (!host || !path) {
+            throw new WireError(`Invalid SSH URL format: ${url}`, 'INVALID_COMMAND');
+        }
+        const normalizedPath = path.startsWith('/') ? path : '/' + path;
+        const result = {
             protocol: 'ssh',
-            host: host,
+            host,
             port: null,
-            path: path.startsWith('/') ? path : '/' + path,
-            username,
-            baseUrl: `ssh://${username}@${host}/${path}`
+            path: normalizedPath,
+            baseUrl: `ssh://${username ?? 'git'}@${host}/${path}`,
         };
+        if (username !== undefined)
+            result.username = username;
+        return result;
     }
     // Handle standard URL format
     let parsedUrl;
@@ -92,11 +101,11 @@ export function parseCloneUrl(url) {
         parsedUrl = new URL(url);
     }
     catch {
-        throw new Error(`Invalid URL format: ${url}`);
+        throw new WireError(`Invalid URL format: ${url}`, 'INVALID_COMMAND');
     }
     const protocol = parsedUrl.protocol.replace(':', '');
     if (protocol !== 'https' && protocol !== 'http' && protocol !== 'ssh') {
-        throw new Error(`Unsupported protocol: ${protocol}. Only https is currently supported.`);
+        throw new WireError(`Unsupported protocol: ${protocol}. Only https is currently supported.`, 'INVALID_COMMAND');
     }
     // Normalize path - ensure it doesn't have double slashes
     let path = parsedUrl.pathname;
@@ -105,17 +114,19 @@ export function parseCloneUrl(url) {
     }
     // Build base URL without credentials
     const port = parsedUrl.port ? parseInt(parsedUrl.port) : null;
-    const portStr = port ? `:${port}` : '';
     const baseUrl = `${protocol}://${parsedUrl.host}${path}`;
-    return {
+    const result = {
         protocol: protocol === 'http' ? 'https' : protocol,
         host: parsedUrl.hostname,
         port,
         path,
-        username: parsedUrl.username || undefined,
-        password: parsedUrl.password || undefined,
         baseUrl
     };
+    if (parsedUrl.username)
+        result.username = parsedUrl.username;
+    if (parsedUrl.password)
+        result.password = parsedUrl.password;
+    return result;
 }
 /**
  * Build the info/refs URL for ref discovery.
@@ -172,7 +183,7 @@ function buildServiceUrl(parsed, service) {
 export async function discoverRefs(url, options) {
     const parsed = typeof url === 'string' ? parseCloneUrl(url) : url;
     if (parsed.protocol === 'ssh') {
-        throw new Error('SSH protocol is not yet supported. Use HTTPS URL instead.');
+        throw new WireError('SSH protocol is not yet supported. Use HTTPS URL instead.', 'INVALID_COMMAND');
     }
     const infoRefsUrl = buildInfoRefsUrl(parsed, 'git-upload-pack');
     const fetchFn = options?.fetch ?? fetch;
@@ -193,12 +204,12 @@ export async function discoverRefs(url, options) {
     // Make the request
     const response = await fetchFn(infoRefsUrl, { headers });
     if (!response.ok) {
-        throw new Error(`Failed to discover refs: ${response.status} ${response.statusText}`);
+        throw new WireError(`Failed to discover refs: ${response.status} ${response.statusText}`, 'NEGOTIATION_TIMEOUT');
     }
     // Validate content type
     const contentType = response.headers.get('Content-Type') ?? '';
     if (!contentType.includes('application/x-git-upload-pack-advertisement')) {
-        throw new Error(`Invalid content type: ${contentType}. Server may not support Smart HTTP.`);
+        throw new WireError(`Invalid content type: ${contentType}. Server may not support Smart HTTP.`, 'MALFORMED_PACKET');
     }
     // Parse response
     const body = await response.text();
@@ -219,10 +230,8 @@ function parseRefAdvertisement(body) {
     const symrefs = new Map();
     let head;
     let isFirstRef = true;
-    let passedServiceAnnouncement = false;
     for (const packet of packets) {
         if (packet.type === 'flush') {
-            passedServiceAnnouncement = true;
             continue;
         }
         if (!packet.data)
@@ -280,7 +289,10 @@ function parseRefAdvertisement(body) {
         }
         refs.push({ sha, name });
     }
-    return { refs, capabilities, head, symrefs };
+    const result = { refs, capabilities, symrefs };
+    if (head !== undefined)
+        result.head = head;
+    return result;
 }
 /**
  * Parse symref capabilities from capability string.
@@ -338,10 +350,10 @@ function parseSymrefs(capsPart, symrefs) {
 export async function fetchPack(url, wants, options) {
     const parsed = typeof url === 'string' ? parseCloneUrl(url) : url;
     if (parsed.protocol === 'ssh') {
-        throw new Error('SSH protocol is not yet supported. Use HTTPS URL instead.');
+        throw new WireError('SSH protocol is not yet supported. Use HTTPS URL instead.', 'INVALID_COMMAND');
     }
     if (wants.length === 0) {
-        throw new Error('No refs to fetch');
+        throw new WireError('No refs to fetch', 'INVALID_COMMAND');
     }
     const serviceUrl = buildServiceUrl(parsed, 'git-upload-pack');
     const fetchFn = options?.fetch ?? fetch;
@@ -369,7 +381,7 @@ export async function fetchPack(url, wants, options) {
         body: requestBody
     });
     if (!response.ok) {
-        throw new Error(`Failed to fetch pack: ${response.status} ${response.statusText}`);
+        throw new WireError(`Failed to fetch pack: ${response.status} ${response.statusText}`, 'NEGOTIATION_TIMEOUT');
     }
     // Get response as ArrayBuffer
     const buffer = await response.arrayBuffer();
@@ -393,7 +405,10 @@ function buildUploadPackRequest(wants, options) {
     }
     // Add want lines
     for (let i = 0; i < wants.length; i++) {
-        const sha = wants[i].toLowerCase();
+        const wantSha = wants[i];
+        if (!wantSha)
+            continue;
+        const sha = wantSha.toLowerCase();
         if (i === 0) {
             // First want line includes capabilities
             lines.push(encodePktLine(`want ${sha} ${caps.join(' ')}\n`));
@@ -435,12 +450,11 @@ function buildUploadPackRequest(wants, options) {
  * @internal
  */
 export function extractPackData(response) {
-    const decoder = new TextDecoder();
     let offset = 0;
     // Skip NAK/ACK lines and find the start of pack data
     while (offset < response.length) {
         // Check for pack signature directly
-        if (response.length - offset >= 4) {
+        if (response.length - offset >= PACK_SIGNATURE_SIZE) {
             const sig = String.fromCharCode(response[offset], response[offset + 1], response[offset + 2], response[offset + 3]);
             if (sig === 'PACK') {
                 // Found pack data directly (no side-band)
@@ -448,27 +462,27 @@ export function extractPackData(response) {
             }
         }
         // Read pkt-line length
-        if (offset + 4 > response.length)
+        if (offset + PKT_LINE_LENGTH_SIZE > response.length)
             break;
-        const hexLen = decoder.decode(response.slice(offset, offset + 4));
+        const hexLen = decoder.decode(response.slice(offset, offset + PKT_LINE_LENGTH_SIZE));
         // Flush packet
         if (hexLen === '0000') {
-            offset += 4;
+            offset += PKT_LINE_LENGTH_SIZE;
             continue;
         }
-        const len = parseInt(hexLen, 16);
-        if (isNaN(len) || len < 4) {
-            offset += 4;
+        const len = parseInt(hexLen, HEX_RADIX);
+        if (isNaN(len) || len < PKT_LINE_MIN_LENGTH) {
+            offset += PKT_LINE_LENGTH_SIZE;
             continue;
         }
         // Check for side-band data
-        if (len > 4) {
-            const channelByte = response[offset + 4];
+        if (len > PKT_LINE_MIN_LENGTH) {
+            const channelByte = response[offset + PKT_LINE_LENGTH_SIZE];
             // Side-band channel 1 is pack data
-            if (channelByte === 1) {
+            if (channelByte === SIDEBAND_CHANNEL_PACK) {
                 // Check if this contains PACK signature
-                if (response.length - offset >= 9) {
-                    const sig = String.fromCharCode(response[offset + 5], response[offset + 6], response[offset + 7], response[offset + 8]);
+                if (response.length - offset >= SIDEBAND_PACK_CHECK_SIZE) {
+                    const sig = String.fromCharCode(response[offset + SIDEBAND_MIN_LENGTH], response[offset + SIDEBAND_MIN_LENGTH + 1], response[offset + SIDEBAND_MIN_LENGTH + 2], response[offset + SIDEBAND_MIN_LENGTH + 3]);
                     if (sig === 'PACK') {
                         // Found pack data in side-band
                         // Need to demultiplex all side-band packets
@@ -478,14 +492,14 @@ export function extractPackData(response) {
             }
             // Side-band channel 2 is progress (skip)
             // Side-band channel 3 is error
-            else if (channelByte === 3) {
-                const errorMsg = decoder.decode(response.slice(offset + 5, offset + len));
-                throw new Error(`Server error: ${errorMsg}`);
+            else if (channelByte === SIDEBAND_CHANNEL_ERROR) {
+                const errorMsg = decoder.decode(response.slice(offset + SIDEBAND_MIN_LENGTH, offset + len));
+                throw new WireError(`Server error: ${errorMsg}`, 'MALFORMED_PACKET');
             }
         }
         offset += len;
     }
-    throw new Error('No pack data found in response');
+    throw new WireError('No pack data found in response', 'MALFORMED_PACKET');
 }
 /**
  * Demultiplex side-band encoded pack data.
@@ -497,32 +511,31 @@ export function extractPackData(response) {
  * @internal
  */
 function demultiplexSideBand(response, startOffset) {
-    const decoder = new TextDecoder();
     const packParts = [];
     let offset = startOffset;
     while (offset < response.length) {
         // Read pkt-line length
-        if (offset + 4 > response.length)
+        if (offset + PKT_LINE_LENGTH_SIZE > response.length)
             break;
-        const hexLen = decoder.decode(response.slice(offset, offset + 4));
+        const hexLen = decoder.decode(response.slice(offset, offset + PKT_LINE_LENGTH_SIZE));
         // Flush packet ends the stream
         if (hexLen === '0000') {
             break;
         }
-        const len = parseInt(hexLen, 16);
-        if (isNaN(len) || len < 5) {
-            offset += 4;
+        const len = parseInt(hexLen, HEX_RADIX);
+        if (isNaN(len) || len < SIDEBAND_MIN_LENGTH) {
+            offset += PKT_LINE_LENGTH_SIZE;
             continue;
         }
-        const channelByte = response[offset + 4];
+        const channelByte = response[offset + PKT_LINE_LENGTH_SIZE];
         // Side-band channel 1 is pack data
-        if (channelByte === 1) {
-            packParts.push(response.slice(offset + 5, offset + len));
+        if (channelByte === SIDEBAND_CHANNEL_PACK) {
+            packParts.push(response.slice(offset + SIDEBAND_MIN_LENGTH, offset + len));
         }
         // Side-band channel 3 is error
-        else if (channelByte === 3) {
-            const errorMsg = decoder.decode(response.slice(offset + 5, offset + len));
-            throw new Error(`Server error: ${errorMsg}`);
+        else if (channelByte === SIDEBAND_CHANNEL_ERROR) {
+            const errorMsg = decoder.decode(response.slice(offset + SIDEBAND_MIN_LENGTH, offset + len));
+            throw new WireError(`Server error: ${errorMsg}`, 'MALFORMED_PACKET');
         }
         // Channel 2 is progress - ignore
         offset += len;
@@ -579,7 +592,7 @@ export async function unpackObjects(backend, packData, onProgress) {
     const objectsBySha = new Map();
     // Pending deltas that need resolution
     const pendingDeltas = [];
-    let offset = 12; // Skip header
+    let offset = PACK_HEADER_SIZE; // Skip header
     // First pass: parse all objects
     for (let i = 0; i < header.objectCount; i++) {
         const objectOffset = offset;
@@ -603,9 +616,9 @@ export async function unpackObjects(backend, packData, onProgress) {
             continue;
         }
         if (type === PackObjectType.OBJ_REF_DELTA) {
-            // Read 20-byte base object SHA
-            const baseSha = bytesToHex(packData.slice(offset, offset + 20));
-            offset += 20;
+            // Read SHA1_BYTES-byte base object SHA
+            const baseSha = bytesToHex(packData.slice(offset, offset + SHA1_BYTES));
+            offset += SHA1_BYTES;
             // Decompress delta data (use async for native stream support)
             const { data: deltaData, bytesConsumed } = await decompressObjectAsync(packData, offset, size);
             offset += bytesConsumed;
@@ -631,58 +644,107 @@ export async function unpackObjects(backend, packData, onProgress) {
         const sha = await backend.writeObject({ type: typeStr, data });
         obj.sha = sha;
         objectsBySha.set(sha, obj);
-        if (onProgress && (i + 1) % 100 === 0) {
+        if (onProgress && (i + 1) % UNPACK_PROGRESS_INTERVAL === 0) {
             onProgress(`Unpacked ${i + 1}/${header.objectCount} objects...`);
         }
     }
-    // Second pass: resolve deltas
-    // Keep resolving until no more progress is made
-    let resolved = 0;
-    let lastResolved = -1;
-    while (resolved > lastResolved) {
-        lastResolved = resolved;
-        for (let i = pendingDeltas.length - 1; i >= 0; i--) {
-            const delta = pendingDeltas[i];
-            let baseObj;
-            if (delta.deltaType === 'ofs' && delta.baseOffset !== undefined) {
-                baseObj = objectsByOffset.get(delta.baseOffset);
+    // Second pass: resolve deltas using queue-based algorithm (O(n) instead of O(n^2))
+    // Build dependency graph: track which deltas are waiting for which bases
+    const waitingOnOffset = new Map(); // baseOffset -> deltas waiting
+    const waitingOnSha = new Map(); // baseSha -> deltas waiting
+    const readyQueue = [];
+    // Categorize pending deltas: ready to resolve vs waiting for base
+    for (const delta of pendingDeltas) {
+        if (delta.deltaType === 'ofs' && delta.baseOffset !== undefined) {
+            if (objectsByOffset.has(delta.baseOffset)) {
+                readyQueue.push(delta);
             }
-            else if (delta.deltaType === 'ref' && delta.baseSha !== undefined) {
-                baseObj = objectsBySha.get(delta.baseSha);
-                // Try to get from backend if not in our parsed objects
-                if (!baseObj) {
-                    const backendObj = await backend.readObject(delta.baseSha);
-                    if (backendObj) {
-                        baseObj = {
-                            type: backendObj.type,
-                            data: backendObj.data,
-                            offset: -1,
-                            sha: delta.baseSha
-                        };
-                    }
+            else {
+                const waiting = waitingOnOffset.get(delta.baseOffset) || [];
+                waiting.push(delta);
+                waitingOnOffset.set(delta.baseOffset, waiting);
+            }
+        }
+        else if (delta.deltaType === 'ref' && delta.baseSha !== undefined) {
+            // Check if base is already available
+            let baseAvailable = objectsBySha.has(delta.baseSha);
+            // Also check backend for ref_delta bases (thin packs)
+            if (!baseAvailable) {
+                const backendObj = await backend.readObject(delta.baseSha);
+                if (backendObj) {
+                    // Cache it for delta resolution
+                    const obj = {
+                        type: backendObj.type,
+                        data: backendObj.data,
+                        offset: -1,
+                        sha: delta.baseSha
+                    };
+                    objectsBySha.set(delta.baseSha, obj);
+                    baseAvailable = true;
                 }
             }
-            if (!baseObj)
-                continue;
-            // Apply delta
-            const targetData = applyDelta(baseObj.data, delta.deltaData);
-            const targetObj = {
-                type: baseObj.type,
-                data: targetData,
-                offset: delta.offset
-            };
-            objectsByOffset.set(delta.offset, targetObj);
-            // Store in backend
-            const sha = await backend.writeObject({ type: baseObj.type, data: targetData });
-            targetObj.sha = sha;
-            objectsBySha.set(sha, targetObj);
-            // Remove from pending
-            pendingDeltas.splice(i, 1);
-            resolved++;
+            if (baseAvailable) {
+                readyQueue.push(delta);
+            }
+            else {
+                const waiting = waitingOnSha.get(delta.baseSha) || [];
+                waiting.push(delta);
+                waitingOnSha.set(delta.baseSha, waiting);
+            }
         }
     }
-    if (pendingDeltas.length > 0) {
-        throw new Error(`Failed to resolve ${pendingDeltas.length} delta objects`);
+    // Process queue - each delta is processed exactly once
+    let resolved = 0;
+    while (readyQueue.length > 0) {
+        const delta = readyQueue.shift();
+        let baseObj;
+        if (delta.deltaType === 'ofs' && delta.baseOffset !== undefined) {
+            baseObj = objectsByOffset.get(delta.baseOffset);
+        }
+        else if (delta.deltaType === 'ref' && delta.baseSha !== undefined) {
+            baseObj = objectsBySha.get(delta.baseSha);
+        }
+        if (!baseObj) {
+            // This shouldn't happen if categorization was correct, but handle gracefully
+            continue;
+        }
+        // Apply delta
+        const targetData = applyDelta(baseObj.data, delta.deltaData);
+        const targetObj = {
+            type: baseObj.type,
+            data: targetData,
+            offset: delta.offset
+        };
+        objectsByOffset.set(delta.offset, targetObj);
+        // Store in backend
+        const sha = await backend.writeObject({ type: baseObj.type, data: targetData });
+        targetObj.sha = sha;
+        objectsBySha.set(sha, targetObj);
+        resolved++;
+        // Check if this newly resolved object unblocks any waiting deltas
+        // Check by offset (for ofs_delta chains)
+        const nowReadyByOffset = waitingOnOffset.get(delta.offset);
+        if (nowReadyByOffset) {
+            readyQueue.push(...nowReadyByOffset);
+            waitingOnOffset.delete(delta.offset);
+        }
+        // Check by SHA (for ref_delta chains)
+        const nowReadyBySha = waitingOnSha.get(sha);
+        if (nowReadyBySha) {
+            readyQueue.push(...nowReadyBySha);
+            waitingOnSha.delete(sha);
+        }
+    }
+    // Check for unresolved deltas (missing bases)
+    let totalUnresolved = 0;
+    for (const deltas of waitingOnOffset.values()) {
+        totalUnresolved += deltas.length;
+    }
+    for (const deltas of waitingOnSha.values()) {
+        totalUnresolved += deltas.length;
+    }
+    if (totalUnresolved > 0) {
+        throw new StorageError(`Failed to resolve ${totalUnresolved} delta objects`, 'CORRUPTED');
     }
     if (onProgress) {
         onProgress(`Unpacked ${header.objectCount} objects.`);
@@ -705,12 +767,12 @@ export async function unpackObjects(backend, packData, onProgress) {
 function decodeOfsOffset(data, offset) {
     let byte = data[offset];
     let bytesRead = 1;
-    let value = byte & 0x7f;
-    while (byte & 0x80) {
+    let value = byte & VARINT_VALUE_MASK;
+    while (byte & VARINT_CONTINUE_FLAG) {
         byte = data[offset + bytesRead];
         bytesRead++;
         // Each continuation byte adds 1 to account for minimum value
-        value = ((value + 1) << 7) | (byte & 0x7f);
+        value = ((value + 1) << VARINT_BITS_PER_BYTE) | (byte & VARINT_VALUE_MASK);
     }
     return { baseOffset: value, bytesRead };
 }
@@ -735,40 +797,40 @@ function decodeOfsOffset(data, offset) {
  * @internal
  */
 async function decompressObjectAsync(data, offset, expectedSize) {
-    const maxCompressedSize = Math.min(data.length - offset, expectedSize * 10 + 1000);
+    const maxCompressedSize = Math.min(data.length - offset, expectedSize * COMPRESSED_SIZE_MULTIPLIER + COMPRESSED_SIZE_PADDING);
     // Verify we have a valid zlib header
-    if (data.length - offset < 2) {
-        throw new Error(`Not enough data for zlib header at offset ${offset}`);
+    if (data.length - offset < ZLIB_HEADER_SIZE) {
+        throw new StorageError(`Not enough data for zlib header at offset ${offset}`, 'CORRUPTED');
     }
     const cmf = data[offset];
     const flg = data[offset + 1];
     // Validate zlib header (CMF + FLG should pass checksum: (CMF*256 + FLG) % 31 == 0)
-    if ((cmf * 256 + flg) % 31 !== 0) {
-        const firstBytes = Array.from(data.slice(offset, offset + 16))
-            .map(b => b.toString(16).padStart(2, '0'))
+    if ((cmf * ZLIB_CMF_MULTIPLIER + flg) % ZLIB_HEADER_CHECK_DIVISOR !== 0) {
+        const firstBytes = Array.from(data.slice(offset, offset + DEBUG_HEX_BYTES))
+            .map(b => b.toString(HEX_RADIX).padStart(HEX_BYTE_PAD_WIDTH, '0'))
             .join(' ');
-        throw new Error(`Invalid zlib header at offset ${offset}: ${cmf.toString(16)} ${flg.toString(16)} ` +
-            `(data: ${firstBytes}...)`);
+        throw new StorageError(`Invalid zlib header at offset ${offset}: ${cmf.toString(HEX_RADIX)} ${flg.toString(HEX_RADIX)} ` +
+            `(data: ${firstBytes}...)`, 'CORRUPTED');
     }
-    // Skip the 2-byte zlib header and use inflateRaw
-    const deflateData = data.slice(offset + 2, offset + maxCompressedSize);
+    // Skip the zlib header and use inflateRaw
+    const deflateData = data.slice(offset + ZLIB_HEADER_SIZE, offset + maxCompressedSize);
     try {
         // Use Inflate class with raw:true to get strm.total_in
         const inflator = new pako.Inflate({ raw: true });
         inflator.push(deflateData, true);
         if (inflator.err !== 0) {
-            throw new Error(`inflateRaw error: ${inflator.msg || 'unknown'}`);
+            throw new StorageError(`inflateRaw error: ${inflator.msg || 'unknown'}`, 'CORRUPTED');
         }
         const result = inflator.result;
         if (!result || result.length < expectedSize) {
-            throw new Error(`Decompressed size ${result?.length ?? 0} < expected ${expectedSize}`);
+            throw new StorageError(`Decompressed size ${result?.length ?? 0} < expected ${expectedSize}`, 'CORRUPTED');
         }
         // Get bytes consumed from strm.total_in
         const strm = inflator.strm;
         const deflateConsumed = strm?.total_in ?? 0;
-        // Total consumed = 2 (header) + deflate data + 4 (adler32 checksum)
+        // Total consumed = header + deflate data + adler32 checksum
         // Note: strm.total_in is just the deflate portion, not the adler32
-        const bytesConsumed = 2 + deflateConsumed + 4;
+        const bytesConsumed = ZLIB_HEADER_SIZE + deflateConsumed + ZLIB_ADLER32_SIZE;
         return {
             data: result.slice(0, expectedSize),
             bytesConsumed,
@@ -780,7 +842,7 @@ async function decompressObjectAsync(data, offset, expectedSize) {
             const result = pako.inflateRaw(deflateData);
             if (result && result.length >= expectedSize) {
                 // Estimate consumed based on typical compression ratio (around 0.4-0.6 for text)
-                const estimated = Math.ceil(expectedSize * 0.5) + 2 + 4;
+                const estimated = Math.ceil(expectedSize * ESTIMATED_COMPRESSION_RATIO) + ZLIB_HEADER_SIZE + ZLIB_ADLER32_SIZE;
                 return {
                     data: result.slice(0, expectedSize),
                     bytesConsumed: Math.min(estimated, maxCompressedSize),
@@ -791,11 +853,11 @@ async function decompressObjectAsync(data, offset, expectedSize) {
             // Fall through
         }
         // Debug info
-        const firstBytes = Array.from(data.slice(offset, offset + 16))
-            .map(b => b.toString(16).padStart(2, '0'))
+        const firstBytes = Array.from(data.slice(offset, offset + DEBUG_HEX_BYTES))
+            .map(b => b.toString(HEX_RADIX).padStart(HEX_BYTE_PAD_WIDTH, '0'))
             .join(' ');
-        throw new Error(`Decompression failed: expected ${expectedSize} bytes at offset ${offset} ` +
-            `(data: ${firstBytes}..., available: ${data.length - offset} bytes, error: ${e instanceof Error ? e.message : 'unknown'})`);
+        throw new StorageError(`Decompression failed: expected ${expectedSize} bytes at offset ${offset} ` +
+            `(data: ${firstBytes}..., available: ${data.length - offset} bytes, error: ${e instanceof Error ? e.message : 'unknown'})`, 'CORRUPTED');
     }
 }
 /**
@@ -806,7 +868,7 @@ async function decompressObjectAsync(data, offset, expectedSize) {
 function bytesToHex(bytes) {
     let hex = '';
     for (let i = 0; i < bytes.length; i++) {
-        hex += (bytes[i] ?? 0).toString(16).padStart(2, '0');
+        hex += (bytes[i] ?? 0).toString(HEX_RADIX).padStart(HEX_BYTE_PAD_WIDTH, '0');
     }
     return hex;
 }
@@ -870,9 +932,7 @@ export async function clone(url, backend, options) {
             return {
                 success: true,
                 refs: [],
-                objectCount: 0,
-                head: undefined,
-                defaultBranch: undefined
+                objectCount: 0
             };
         }
         // Determine what to fetch
@@ -905,9 +965,7 @@ export async function clone(url, backend, options) {
             return {
                 success: true,
                 refs: [],
-                objectCount: 0,
-                head: undefined,
-                defaultBranch: undefined
+                objectCount: 0
             };
         }
         // Fetch pack
@@ -937,13 +995,16 @@ export async function clone(url, backend, options) {
         if (onProgress) {
             onProgress('Clone complete.');
         }
-        return {
+        const result = {
             success: true,
             refs: wantRefs.filter(r => r.name !== 'HEAD'),
-            head: refAdvert.head,
-            defaultBranch,
             objectCount
         };
+        if (refAdvert.head !== undefined)
+            result.head = refAdvert.head;
+        if (defaultBranch !== undefined)
+            result.defaultBranch = defaultBranch;
+        return result;
     }
     catch (error) {
         return {

@@ -14,6 +14,7 @@ import type {
   TableRequirement,
 } from './types'
 import { r2PathWithPrefix } from '../../utils/r2-path'
+import { GitXError } from '../../errors'
 
 // ============================================================================
 // Types
@@ -46,13 +47,13 @@ interface LocationData {
 /**
  * Catalog error.
  */
-export class CatalogError extends Error {
+export class CatalogError extends GitXError {
   constructor(
     message: string,
-    public readonly code: 'NOT_FOUND' | 'ALREADY_EXISTS' | 'CONFLICT' | 'INTERNAL',
+    code: 'NOT_FOUND' | 'ALREADY_EXISTS' | 'CONFLICT' | 'INTERNAL',
     public readonly details?: Record<string, unknown>
   ) {
-    super(message)
+    super(message, code)
     this.name = 'CatalogError'
   }
 }
@@ -60,12 +61,12 @@ export class CatalogError extends Error {
 /**
  * Error thrown when a ref name fails validation.
  */
-export class InvalidRefNameError extends Error {
+export class InvalidRefNameError extends GitXError {
   constructor(
     public readonly refName: string,
     public readonly reason: string
   ) {
-    super(`Invalid ref name "${refName}": ${reason}`)
+    super(`Invalid ref name "${refName}": ${reason}`, 'INVALID_REF_NAME')
     this.name = 'InvalidRefNameError'
   }
 }

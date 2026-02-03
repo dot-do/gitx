@@ -70,6 +70,7 @@
  *
  * @enum {string}
  */
+import { GitXError } from '../errors';
 export declare enum ParquetFieldType {
     /**
      * UTF-8 encoded string.
@@ -536,8 +537,7 @@ export interface OutputStream {
  * @class ParquetError
  * @extends Error
  */
-export declare class ParquetError extends Error {
-    readonly code: string;
+export declare class ParquetError extends GitXError {
     /**
      * Creates a new ParquetError.
      *

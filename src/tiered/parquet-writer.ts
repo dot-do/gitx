@@ -82,6 +82,8 @@ const decoder = new TextDecoder()
  *
  * @enum {string}
  */
+
+import { GitXError } from '../errors'
 export enum ParquetFieldType {
   /**
    * UTF-8 encoded string.
@@ -597,7 +599,7 @@ export interface OutputStream {
  * @class ParquetError
  * @extends Error
  */
-export class ParquetError extends Error {
+export class ParquetError extends GitXError {
   /**
    * Creates a new ParquetError.
    *
@@ -611,9 +613,9 @@ export class ParquetError extends Error {
    */
   constructor(
     message: string,
-    public readonly code: string
+    code: string
   ) {
-    super(message)
+    super(message, code)
     this.name = 'ParquetError'
   }
 }

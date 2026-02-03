@@ -6,8 +6,58 @@
  * first row of each result set is checked against expected keys so that
  * schema drift is caught early.
  *
+ * Also provides SQL injection protection via `validateTableName` which
+ * validates table names against an allowlist of known tables.
+ *
  * @module utils/sql-validate
  */
+/**
+ * SQL Injection Error thrown when an invalid table name is detected.
+ */
+export declare class SqlInjectionError extends Error {
+    constructor(tableName: string);
+}
+/**
+ * Validate that a table name is in the allowlist of known table names.
+ *
+ * This provides defense-in-depth against SQL injection attacks where
+ * a table name might be dynamically constructed. Even though all current
+ * usages use module-level constants, this validation ensures safety if
+ * the code is modified in the future.
+ *
+ * @param name - The table name to validate
+ * @returns The validated table name (unchanged if valid)
+ * @throws {SqlInjectionError} If the table name is not in the allowlist
+ *
+ * @example
+ * ```ts
+ * const TABLE_NAME = 'bloom_filter'
+ * const validated = validateTableName(TABLE_NAME)
+ * sql.exec(`SELECT * FROM ${validated}`)
+ * ```
+ */
+export declare function validateTableName(name: string): string;
+/**
+ * Check if a table name is valid without throwing.
+ *
+ * @param name - The table name to check
+ * @returns true if the table name is in the allowlist
+ *
+ * @example
+ * ```ts
+ * if (isValidTableName(userInput)) {
+ *   // Safe to use in query
+ * }
+ * ```
+ */
+export declare function isValidTableName(name: string): boolean;
+/**
+ * Get the set of all valid table names.
+ * Useful for debugging and documentation.
+ *
+ * @returns A frozen set of valid table names
+ */
+export declare function getValidTableNames(): ReadonlySet<string>;
 /** Minimal interface matching the return value of `sql.exec(...)`. */
 export interface SqlResult {
     toArray(): unknown[];

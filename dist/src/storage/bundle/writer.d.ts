@@ -14,6 +14,7 @@
  * @module storage/bundle/writer
  */
 import { type BundleObjectType } from './format';
+import { GitXError } from '../../errors';
 /** Configuration for the BundleWriter */
 export interface BundleWriterConfig {
     /** Maximum size of a single bundle before rotation (default: 128MB) */
@@ -74,9 +75,8 @@ export interface BundleWriterFinalResult {
     /** All sealed bundle metadata */
     bundles: SealedBundleMetadata[];
 }
-export declare class BundleWriterError extends Error {
-    readonly cause?: Error | undefined;
-    constructor(message: string, cause?: Error | undefined);
+export declare class BundleWriterError extends GitXError {
+    constructor(message: string, cause?: Error);
 }
 export type RotationCallback = (event: BundleRotationEvent) => void;
 /**
@@ -88,8 +88,8 @@ export type RotationCallback = (event: BundleRotationEvent) => void;
  * @example
  * ```typescript
  * const writer = new BundleWriter(r2Storage, { maxBundleSize: 64 * 1024 * 1024 })
- * await writer.add(oid, BundleObjectType.BLOB, data)
- * await writer.add(oid2, BundleObjectType.TREE, treeData)
+ * await writer.add(sha, BundleObjectType.BLOB, data)
+ * await writer.add(sha2, BundleObjectType.TREE, treeData)
  * const result = await writer.close()
  * console.log(`Wrote ${result.totalObjects} objects in ${result.totalBundles} bundles`)
  * ```
@@ -115,8 +115,8 @@ export declare class BundleWriter {
     get remainingCapacity(): number;
     /** Whether the writer has been closed */
     get isClosed(): boolean;
-    /** Check if a specific OID is in the current pending buffer */
-    hasPendingObject(oid: string): boolean;
+    /** Check if a specific SHA is in the current pending buffer */
+    hasPendingObject(sha: string): boolean;
     /** Check if the writer can accept an object of the given size without rotating */
     canAccept(dataSize: number): boolean;
     /**
@@ -126,12 +126,12 @@ export declare class BundleWriter {
      * already objects in the buffer, the current bundle is sealed and rotated
      * before the new object is added.
      */
-    add(oid: string, type: BundleObjectType, data: Uint8Array): Promise<void>;
+    add(sha: string, type: BundleObjectType, data: Uint8Array): Promise<void>;
     /**
      * Add multiple objects in a batch. Each object may trigger rotation independently.
      */
     addBatch(objects: Array<{
-        oid: string;
+        sha: string;
         type: BundleObjectType;
         data: Uint8Array;
     }>): Promise<void>;

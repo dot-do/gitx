@@ -13,7 +13,8 @@
  */
 
 import type { SQLStorage } from './types'
-import { typedQuery, validateRow } from '../utils/sql-validate'
+import { typedQuery, validateRow, validateTableName } from '../utils/sql-validate'
+import { StorageError } from '../errors'
 
 // ============================================================================
 // Constants
@@ -34,11 +35,11 @@ const DEFAULT_SEGMENT_THRESHOLD = 10_000
 /** Maximum number of segments before triggering compaction */
 const DEFAULT_MAX_SEGMENTS = 10
 
-/** SQLite table name for bloom filter persistence */
-const BLOOM_TABLE = 'bloom_filter'
+/** SQLite table name for bloom filter persistence (validated against allowlist) */
+const BLOOM_TABLE = validateTableName('bloom_filter')
 
-/** SQLite table name for SHA existence cache */
-const SHA_CACHE_TABLE = 'sha_cache'
+/** SQLite table name for SHA existence cache (validated against allowlist) */
+const SHA_CACHE_TABLE = validateTableName('sha_cache')
 
 // ============================================================================
 // Bloom Filter Implementation
@@ -558,7 +559,7 @@ export class BloomCache {
       return firstRow.sha
     }
     if (rows.length > 1) {
-      throw new Error(`Ambiguous SHA prefix: ${prefix}`)
+      throw new StorageError(`Ambiguous SHA prefix: ${prefix}`, 'INVALID_DATA')
     }
     return null
   }

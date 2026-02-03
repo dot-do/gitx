@@ -38,6 +38,7 @@
  */
 
 import type { ObjectType } from '../types/objects'
+import { WireError, StorageError } from '../errors'
 import { encodePktLine, FLUSH_PKT } from './pkt-line'
 import {
   generatePackfile as generatePackfileFromObjects,
@@ -581,19 +582,19 @@ export function parseWantLine(
   const trimmed = line.trim()
 
   if (!trimmed.startsWith('want ')) {
-    throw new Error(`Invalid want line: ${line}`)
+    throw new WireError(`Invalid want line: ${line}`, 'MALFORMED_PACKET')
   }
 
   const rest = trimmed.slice(5) // Remove "want "
   const parts = rest.split(/\s+/)
   const firstPart = parts[0]
   if (!firstPart) {
-    throw new Error(`Invalid want line: missing SHA in ${line}`)
+    throw new WireError(`Invalid want line: missing SHA in ${line}`, 'MALFORMED_PACKET')
   }
   const sha = firstPart.toLowerCase()
 
   if (!isValidSha1(sha)) {
-    throw new Error(`Invalid SHA in want line: ${sha}`)
+    throw new WireError(`Invalid SHA in want line: ${sha}`, 'MALFORMED_PACKET')
   }
 
   // Parse capabilities from remaining parts
@@ -625,13 +626,13 @@ export function parseHaveLine(line: string): string {
   const trimmed = line.trim()
 
   if (!trimmed.startsWith('have ')) {
-    throw new Error(`Invalid have line: ${line}`)
+    throw new WireError(`Invalid have line: ${line}`, 'MALFORMED_PACKET')
   }
 
   const sha = trimmed.slice(5).trim().toLowerCase()
 
   if (!isValidSha1(sha)) {
-    throw new Error(`Invalid SHA in have line: ${sha}`)
+    throw new WireError(`Invalid SHA in have line: ${sha}`, 'MALFORMED_PACKET')
   }
 
   return sha
@@ -839,7 +840,7 @@ export async function processWants(
   for (const sha of uniqueWants) {
     const exists = await store.hasObject(sha)
     if (!exists) {
-      throw new Error(`Object not found: ${sha}`)
+      throw StorageError.notFound(sha)
     }
   }
 

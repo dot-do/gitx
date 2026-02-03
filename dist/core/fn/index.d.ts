@@ -22,7 +22,7 @@
  * const diff = await gitx`git diff HEAD~1`({ cwd: '/my/repo' })
  * ```
  */
-import type { AsyncFn } from '@dotdo/do/types';
+import type { AsyncFn } from '@dotdo/types/fn';
 /**
  * Git command execution result
  */
@@ -174,6 +174,20 @@ export declare function createGitX(context?: GitContext): GitXFn;
  * For actual execution, use createGitX() with a custom executor.
  */
 export declare const gitx: GitXFn;
-export type { AsyncFn } from '@dotdo/do/types';
-export type { GitRepository, GitStatus, GitRef, GitAuthor, CommitObject, GitInitOptions, GitCloneOptions, GitCommitOptions, GitLogOptions, GitBranchOptions, GitCheckoutOptions, GitMergeOptions, GitFetchOptions, GitPullOptions, GitPushOptions, GitDiffOptions, MergeResult, StatusFile, } from '@dotdo/do/types';
+export type { AsyncFn } from '@dotdo/types/fn';
+export type { GitRepository, GitStatus, GitRef, GitAuthor, CommitObject, GitInitOptions, GitCloneOptions, GitCommitOptions, GitLogOptions, GitCheckoutOptions, GitMergeOptions, GitFetchOptions, GitPullOptions, GitPushOptions, GitDiffOptions, MergeResult, StatusFile, } from '@dotdo/types/fn';
+export interface GitBranchOptions {
+    /** List branches */
+    list?: boolean;
+    /** Create a branch with this name */
+    create?: string;
+    /** Delete a branch */
+    delete?: string;
+    /** Force delete */
+    force?: boolean;
+    /** Show remote branches too */
+    remote?: boolean;
+    /** Show all branches */
+    all?: boolean;
+}
 //# sourceMappingURL=index.d.ts.map

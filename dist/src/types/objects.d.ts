@@ -171,6 +171,11 @@ export interface Author {
     timezone: string;
 }
 /**
+ * Type alias for Author - provides compatibility with core/objects/types GitIdentity.
+ * The Author and GitIdentity types are structurally identical.
+ */
+export type GitIdentity = Author;
+/**
  * A Git commit object representing a snapshot in history.
  *
  * @description
@@ -277,18 +282,15 @@ export { SHA1_PATTERN, SHA256_PATTERN, ZERO_SHA, ZERO_SHA256, isValidSha1, isVal
  * ```
  */
 export declare const SHA_PATTERN: RegExp;
-/**
- * Valid file modes in Git.
- *
- * @description
- * The set of valid mode strings for tree entries:
- * - '100644': Regular file (non-executable)
- * - '100755': Executable file
- * - '040000': Directory (tree)
- * - '120000': Symbolic link
- * - '160000': Git submodule (gitlink)
- */
 export declare const VALID_MODES: Set<string>;
+/**
+ * Validate a Git object type string.
+ */
+export declare function isValidObjectType(type: string): type is ObjectType;
+/**
+ * Validate a tree entry mode string.
+ */
+export declare function isValidMode(mode: string): boolean;
 /**
  * Validate a SHA hash string (supports both SHA-1 and SHA-256).
  *
@@ -361,40 +363,6 @@ export declare const SHORT_SHA_PATTERN: RegExp;
  * ```
  */
 export declare function isValidShortSha(sha: string): boolean;
-/**
- * Validate a Git object type string.
- *
- * @description
- * Checks if a string is one of the four valid Git object types.
- *
- * @param type - The string to validate
- * @returns True if the string is a valid object type
- *
- * @example
- * ```typescript
- * if (isValidObjectType(input)) {
- *   // input is 'blob' | 'tree' | 'commit' | 'tag'
- * }
- * ```
- */
-export declare function isValidObjectType(type: string): type is ObjectType;
-/**
- * Validate a tree entry mode string.
- *
- * @description
- * Checks if a string is a valid Git tree entry mode.
- *
- * @param mode - The mode string to validate
- * @returns True if the mode is valid
- *
- * @example
- * ```typescript
- * if (isValidMode('100644')) {
- *   console.log('Valid regular file mode')
- * }
- * ```
- */
-export declare function isValidMode(mode: string): boolean;
 /**
  * Validate a tree entry object.
  *

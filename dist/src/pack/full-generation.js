@@ -56,6 +56,7 @@ import pako from 'pako';
 import { PackObjectType, encodeTypeAndSize } from './format';
 import { createDelta } from './delta';
 import { concatArrays, createPackHeader, computePackChecksum, encodeOffset, calculateSimilarity, TYPE_ORDER, DEPENDENCY_TYPE_ORDER, DEFAULT_WINDOW_SIZE, DEFAULT_MAX_DELTA_DEPTH, DEFAULT_COMPRESSION_LEVEL, DEFAULT_MIN_DELTA_SIZE } from './utils';
+const decoder = new TextDecoder();
 /**
  * Available pack ordering strategies.
  *
@@ -245,7 +246,6 @@ export function computeObjectDependencies(objects) {
         dependents.set(obj.sha, []);
     }
     // Parse commit and tree objects to find dependencies
-    const decoder = new TextDecoder();
     for (const obj of objects) {
         if (obj.type === PackObjectType.OBJ_COMMIT) {
             // Parse commit to find tree and parent references
@@ -253,16 +253,24 @@ export function computeObjectDependencies(objects) {
             const treeMatch = content.match(/^tree ([0-9a-f]{40})/m);
             const treeSha = treeMatch?.[1];
             if (treeSha && objectMap.has(treeSha)) {
-                dependencies.get(obj.sha).push(treeSha);
-                dependents.get(treeSha).push(obj.sha);
+                const objDeps = dependencies.get(obj.sha);
+                const treeDependents = dependents.get(treeSha);
+                if (objDeps)
+                    objDeps.push(treeSha);
+                if (treeDependents)
+                    treeDependents.push(obj.sha);
                 edges.push({ from: obj.sha, to: treeSha });
             }
             const parentMatches = content.matchAll(/^parent ([0-9a-f]{40})/gm);
             for (const match of parentMatches) {
                 const parentSha = match[1];
                 if (parentSha && objectMap.has(parentSha)) {
-                    dependencies.get(obj.sha).push(parentSha);
-                    dependents.get(parentSha).push(obj.sha);
+                    const objDeps = dependencies.get(obj.sha);
+                    const parentDependents = dependents.get(parentSha);
+                    if (objDeps)
+                        objDeps.push(parentSha);
+                    if (parentDependents)
+                        parentDependents.push(obj.sha);
                     edges.push({ from: obj.sha, to: parentSha });
                 }
             }
@@ -288,8 +296,12 @@ export function computeObjectDependencies(objects) {
                         sha += byte.toString(16).padStart(2, '0');
                     }
                     if (objectMap.has(sha)) {
-                        dependencies.get(obj.sha).push(sha);
-                        dependents.get(sha).push(obj.sha);
+                        const objDeps = dependencies.get(obj.sha);
+                        const shaDependents = dependents.get(sha);
+                        if (objDeps)
+                            objDeps.push(sha);
+                        if (shaDependents)
+                            shaDependents.push(obj.sha);
                         edges.push({ from: obj.sha, to: sha });
                         foundDep = true;
                     }
@@ -306,8 +318,12 @@ export function computeObjectDependencies(objects) {
                             sha += (parts[i] ?? 0).toString(16).padStart(2, '0');
                         }
                         if (objectMap.has(sha)) {
-                            dependencies.get(obj.sha).push(sha);
-                            dependents.get(sha).push(obj.sha);
+                            const objDeps = dependencies.get(obj.sha);
+                            const shaDependents = dependents.get(sha);
+                            if (objDeps)
+                                objDeps.push(sha);
+                            if (shaDependents)
+                                shaDependents.push(obj.sha);
                             edges.push({ from: obj.sha, to: sha });
                         }
                     }

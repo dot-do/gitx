@@ -60,6 +60,7 @@ import { MemoryRateLimitStore, DORateLimitStore, DEFAULT_LIMITS } from '../middl
 import { SqliteObjectStore } from './object-store'
 import { DORepositoryProvider } from './wire-routes'
 import { GitBackendAdapter } from './git-backend-adapter'
+import { validateTableName } from '../utils/sql-validate'
 
 // ============================================================================
 // Compaction Retry Constants
@@ -74,8 +75,8 @@ const COMPACTION_BASE_DELAY_MS = 10_000
 /** Backoff multiplier (10s -> 30s -> 90s) */
 const COMPACTION_BACKOFF_MULTIPLIER = 3
 
-/** SQLite table for compaction retry state */
-const COMPACTION_RETRIES_TABLE = 'compaction_retries'
+/** SQLite table for compaction retry state (validated against allowlist) */
+const COMPACTION_RETRIES_TABLE = validateTableName('compaction_retries')
 
 /**
  * Creates an FsCapability adapter that uses the FSX service binding.
@@ -341,9 +342,11 @@ export class GitRepoDO extends DO implements GitRepoDOInstance {
     // Initialize router with extracted route handlers
     this._router = new Hono()
 
-    // Configure rate limiting based on environment
+    // Configure rate limiting - ALWAYS enabled by default for security
+    // Can be explicitly disabled via DISABLE_RATE_LIMIT=true for development/testing
     const routeOptions: RouteSetupOptions = {}
-    if (env.ENABLE_RATE_LIMIT) {
+    const disableRateLimit = env.DISABLE_RATE_LIMIT === true || env.DISABLE_RATE_LIMIT === 'true'
+    if (!disableRateLimit) {
       routeOptions.rateLimit = {
         store: env.RATE_LIMIT_DO
           ? new DORateLimitStore(env.RATE_LIMIT_DO as DurableObjectNamespace)
@@ -353,6 +356,8 @@ export class GitRepoDO extends DO implements GitRepoDOInstance {
       this._logger.debug('Rate limiting enabled', {
         backend: env.RATE_LIMIT_DO ? 'durable-object' : 'memory',
       })
+    } else {
+      this._logger.warn('Rate limiting explicitly disabled via DISABLE_RATE_LIMIT')
     }
 
     setupRoutes(this._router, this, routeOptions)

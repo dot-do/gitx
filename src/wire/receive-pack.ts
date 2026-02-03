@@ -99,6 +99,7 @@
  */
 
 import type { ObjectType } from '../types/objects'
+import { WireError } from '../errors'
 import { encodePktLine, FLUSH_PKT } from './pkt-line'
 import { containsPathTraversal, isAbsolutePath, containsDangerousCharacters } from './path-security'
 
@@ -955,7 +956,7 @@ export function parseCommandLine(line: string): RefUpdateCommand {
   // Parse the command: old-sha new-sha refname
   const parts = commandPart.trim().split(/\s+/)
   if (parts.length < 3) {
-    throw new Error(`Invalid command format: ${line}`)
+    throw new WireError(`Invalid command format: ${line}`, 'MALFORMED_PACKET')
   }
 
   const oldSha = parts[0]
@@ -964,15 +965,15 @@ export function parseCommandLine(line: string): RefUpdateCommand {
 
   // Validate parts exist
   if (!oldSha || !newSha || !refName) {
-    throw new Error(`Invalid command format: ${line}`)
+    throw new WireError(`Invalid command format: ${line}`, 'MALFORMED_PACKET')
   }
 
   // Validate SHAs
   if (!SHA1_REGEX.test(oldSha)) {
-    throw new Error(`Invalid old SHA: ${oldSha}`)
+    throw new WireError(`Invalid old SHA: ${oldSha}`, 'MALFORMED_PACKET')
   }
   if (!SHA1_REGEX.test(newSha)) {
-    throw new Error(`Invalid new SHA: ${newSha}`)
+    throw new WireError(`Invalid new SHA: ${newSha}`, 'MALFORMED_PACKET')
   }
 
   // Determine command type
@@ -1066,7 +1067,7 @@ export function parseReceivePackRequest(data: Uint8Array): ReceivePackRequest {
   // Flush packet must be at start or preceded by newline (not inside a SHA)
   const flushIndex = findFlushPacket(str)
   if (flushIndex === -1) {
-    throw new Error('Invalid request: missing flush packet')
+    throw new WireError('Invalid request: missing flush packet', 'MALFORMED_PACKET')
   }
 
   // Parse command lines (before first flush)

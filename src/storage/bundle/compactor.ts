@@ -24,6 +24,7 @@ import {
   createBundle,
   parseBundle,
 } from './format'
+import { GitXError } from '../../errors'
 
 // ============================================================================
 // Types
@@ -94,11 +95,11 @@ export interface CompactionResult {
 }
 
 /** Predicate to determine if an object is still live (not garbage collected) */
-export type LiveObjectPredicate = (oid: string) => boolean | Promise<boolean>
+export type LiveObjectPredicate = (sha: string) => boolean | Promise<boolean>
 
-export class CompactionError extends Error {
-  constructor(message: string, public readonly cause?: Error) {
-    super(message)
+export class CompactionError extends GitXError {
+  constructor(message: string, cause?: Error) {
+    super(message, 'COMPACTION_ERROR', { cause })
     this.name = 'CompactionError'
   }
 }
@@ -246,7 +247,7 @@ export class BundleCompactor {
     startTime: number
   ): Promise<CompactionResult> {
     // Collect all live objects from candidate bundles
-    const liveObjects: Array<{ oid: string; type: BundleObjectType; data: Uint8Array }> = []
+    const liveObjects: Array<{ sha: string; type: BundleObjectType; data: Uint8Array }> = []
     let sourceTotalBytes = 0
     const candidateKeys: string[] = []
 
@@ -262,15 +263,15 @@ export class BundleCompactor {
         for (const entry of bundle.entries) {
           // Check liveness
           if (isLive) {
-            const live = await isLive(entry.oid)
+            const live = await isLive(entry.sha)
             if (!live) continue
           }
 
           // Skip duplicates (object may exist in multiple bundles)
-          if (liveObjects.some((o) => o.oid === entry.oid)) continue
+          if (liveObjects.some((o) => o.sha === entry.sha)) continue
 
           const objectData = data.slice(entry.offset, entry.offset + entry.size)
-          liveObjects.push({ oid: entry.oid, type: entry.type, data: objectData })
+          liveObjects.push({ sha: entry.sha, type: entry.type, data: objectData })
         }
       } catch {
         // Skip corrupt bundles
@@ -298,8 +299,8 @@ export class BundleCompactor {
     }
 
     // Partition live objects into target bundles respecting maxBundleSize
-    const targetBundles: Array<Array<{ oid: string; type: BundleObjectType; data: Uint8Array }>> = []
-    let currentBatch: Array<{ oid: string; type: BundleObjectType; data: Uint8Array }> = []
+    const targetBundles: Array<Array<{ sha: string; type: BundleObjectType; data: Uint8Array }>> = []
+    let currentBatch: Array<{ sha: string; type: BundleObjectType; data: Uint8Array }> = []
     let currentSize = BUNDLE_HEADER_SIZE
 
     for (const obj of liveObjects) {

@@ -26,6 +26,7 @@
  * ```
  */
 import type { ObjectType, TreeEntry as CoreTreeEntry } from '../types/objects';
+import { GitXError } from '../errors';
 export type { CoreTreeEntry };
 /**
  * Type of git reference.
@@ -149,10 +150,9 @@ export type FSxCLIAdapterErrorCode = 'NOT_A_GIT_REPO' | 'OBJECT_NOT_FOUND' | 'RE
 /**
  * Error thrown by FSx CLI adapter operations.
  */
-export declare class FSxCLIAdapterError extends Error {
-    readonly code: FSxCLIAdapterErrorCode;
+export declare class FSxCLIAdapterError extends GitXError {
     readonly path?: string | undefined;
-    constructor(message: string, code: FSxCLIAdapterErrorCode, path?: string | undefined);
+    constructor(message: string, code: FSxCLIAdapterErrorCode, path?: string);
 }
 /**
  * CLI adapter that uses fsx for Git repository operations.

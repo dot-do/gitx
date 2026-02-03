@@ -178,6 +178,12 @@ export interface Author {
 }
 
 /**
+ * Type alias for Author - provides compatibility with core/objects/types GitIdentity.
+ * The Author and GitIdentity types are structurally identical.
+ */
+export type GitIdentity = Author
+
+/**
  * A Git commit object representing a snapshot in history.
  *
  * @description
@@ -329,18 +335,29 @@ export {
  */
 export const SHA_PATTERN = SHA1_PATTERN
 
+// Import and re-export validation utilities from core
+// These are used locally and also exported for consumers
+import {
+  VALID_MODES as _VALID_MODES,
+  isValidMode as _isValidMode,
+  isValidObjectType as _isValidObjectType,
+} from '../../core/objects/types'
+
+export const VALID_MODES = _VALID_MODES
+
 /**
- * Valid file modes in Git.
- *
- * @description
- * The set of valid mode strings for tree entries:
- * - '100644': Regular file (non-executable)
- * - '100755': Executable file
- * - '040000': Directory (tree)
- * - '120000': Symbolic link
- * - '160000': Git submodule (gitlink)
+ * Validate a Git object type string.
  */
-export const VALID_MODES = new Set(['100644', '100755', '040000', '120000', '160000'])
+export function isValidObjectType(type: string): type is ObjectType {
+  return _isValidObjectType(type)
+}
+
+/**
+ * Validate a tree entry mode string.
+ */
+export function isValidMode(mode: string): boolean {
+  return _isValidMode(mode)
+}
 
 /**
  * Validate a SHA hash string (supports both SHA-1 and SHA-256).
@@ -423,46 +440,6 @@ export function isValidShortSha(sha: string): boolean {
 }
 
 /**
- * Validate a Git object type string.
- *
- * @description
- * Checks if a string is one of the four valid Git object types.
- *
- * @param type - The string to validate
- * @returns True if the string is a valid object type
- *
- * @example
- * ```typescript
- * if (isValidObjectType(input)) {
- *   // input is 'blob' | 'tree' | 'commit' | 'tag'
- * }
- * ```
- */
-export function isValidObjectType(type: string): type is ObjectType {
-  return type === 'blob' || type === 'tree' || type === 'commit' || type === 'tag'
-}
-
-/**
- * Validate a tree entry mode string.
- *
- * @description
- * Checks if a string is a valid Git tree entry mode.
- *
- * @param mode - The mode string to validate
- * @returns True if the mode is valid
- *
- * @example
- * ```typescript
- * if (isValidMode('100644')) {
- *   console.log('Valid regular file mode')
- * }
- * ```
- */
-export function isValidMode(mode: string): boolean {
-  return VALID_MODES.has(mode)
-}
-
-/**
  * Validate a tree entry object.
  *
  * @description
@@ -482,7 +459,7 @@ export function isValidMode(mode: string): boolean {
  */
 export function validateTreeEntry(entry: TreeEntry): { isValid: boolean; error?: string } {
   if (!isValidMode(entry.mode)) {
-    return { isValid: false, error: `Invalid mode: ${entry.mode}. Valid modes: ${Array.from(VALID_MODES).join(', ')}` }
+    return { isValid: false, error: `Invalid mode: ${entry.mode}. Valid modes: ${Array.from(_VALID_MODES).join(', ')}` }
   }
   if (!entry.name || typeof entry.name !== 'string') {
     return { isValid: false, error: 'Entry name is required and must be a string' }

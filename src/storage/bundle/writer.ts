@@ -21,6 +21,7 @@ import {
   DEFAULT_MAX_BUNDLE_SIZE,
   createBundle,
 } from './format'
+import { GitXError } from '../../errors'
 
 // ============================================================================
 // Types
@@ -92,9 +93,9 @@ export interface BundleWriterFinalResult {
   bundles: SealedBundleMetadata[]
 }
 
-export class BundleWriterError extends Error {
-  constructor(message: string, public readonly cause?: Error) {
-    super(message)
+export class BundleWriterError extends GitXError {
+  constructor(message: string, cause?: Error) {
+    super(message, 'BUNDLE_WRITER_ERROR', { cause })
     this.name = 'BundleWriterError'
   }
 }
@@ -120,8 +121,8 @@ function generateBundleId(): string {
  * @example
  * ```typescript
  * const writer = new BundleWriter(r2Storage, { maxBundleSize: 64 * 1024 * 1024 })
- * await writer.add(oid, BundleObjectType.BLOB, data)
- * await writer.add(oid2, BundleObjectType.TREE, treeData)
+ * await writer.add(sha, BundleObjectType.BLOB, data)
+ * await writer.add(sha2, BundleObjectType.TREE, treeData)
  * const result = await writer.close()
  * console.log(`Wrote ${result.totalObjects} objects in ${result.totalBundles} bundles`)
  * ```
@@ -181,9 +182,9 @@ export class BundleWriter {
     return this.closed
   }
 
-  /** Check if a specific OID is in the current pending buffer */
-  hasPendingObject(oid: string): boolean {
-    return this.objects.has(oid)
+  /** Check if a specific SHA is in the current pending buffer */
+  hasPendingObject(sha: string): boolean {
+    return this.objects.has(sha)
   }
 
   /** Check if the writer can accept an object of the given size without rotating */
@@ -199,12 +200,12 @@ export class BundleWriter {
    * already objects in the buffer, the current bundle is sealed and rotated
    * before the new object is added.
    */
-  async add(oid: string, type: BundleObjectType, data: Uint8Array): Promise<void> {
+  async add(sha: string, type: BundleObjectType, data: Uint8Array): Promise<void> {
     if (this.closed) {
       throw new BundleWriterError('Cannot add to closed writer')
     }
-    if (this.objects.has(oid)) {
-      throw new BundleWriterError(`Duplicate OID: ${oid}`)
+    if (this.objects.has(sha)) {
+      throw new BundleWriterError(`Duplicate SHA: ${sha}`)
     }
 
     const entrySize = data.length + BUNDLE_INDEX_ENTRY_SIZE
@@ -214,17 +215,17 @@ export class BundleWriter {
       await this.rotate()
     }
 
-    this.objects.set(oid, { type, data })
+    this.objects.set(sha, { type, data })
   }
 
   /**
    * Add multiple objects in a batch. Each object may trigger rotation independently.
    */
   async addBatch(
-    objects: Array<{ oid: string; type: BundleObjectType; data: Uint8Array }>
+    objects: Array<{ sha: string; type: BundleObjectType; data: Uint8Array }>
   ): Promise<void> {
     for (const obj of objects) {
-      await this.add(obj.oid, obj.type, obj.data)
+      await this.add(obj.sha, obj.type, obj.data)
     }
   }
 
@@ -311,8 +312,8 @@ export class BundleWriter {
       return null
     }
 
-    const objectsArray = Array.from(this.objects.entries()).map(([oid, obj]) => ({
-      oid,
+    const objectsArray = Array.from(this.objects.entries()).map(([sha, obj]) => ({
+      sha,
       type: obj.type,
       data: obj.data,
     }))

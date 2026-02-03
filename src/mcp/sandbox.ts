@@ -62,6 +62,7 @@
 
 import { EventEmitter } from 'events'
 import * as _vm from 'vm'
+import { GitXError } from '../errors'
 
 /**
  * Sandbox error codes.
@@ -117,13 +118,11 @@ export enum SandboxErrorCode {
  *   }
  * }
  */
-export class SandboxError extends Error {
+export class SandboxError extends GitXError {
   /** The error code identifying the type of error */
-  code: SandboxErrorCode
+  readonly sandboxCode: SandboxErrorCode
   /** Optional additional error data */
   data?: Record<string, unknown>
-  /** Stack trace (inherited from Error) */
-  stack?: string
 
   /**
    * Create a new sandbox error.
@@ -132,9 +131,9 @@ export class SandboxError extends Error {
    * @param data - Optional additional error data
    */
   constructor(code: SandboxErrorCode, message: string, data?: Record<string, unknown>) {
-    super(message)
+    super(message, code)
     this.name = 'SandboxError'
-    this.code = code
+    this.sandboxCode = code
     if (data !== undefined) {
       this.data = data
     }
@@ -144,9 +143,9 @@ export class SandboxError extends Error {
    * Convert error to JSON representation.
    * @returns JSON-serializable error object
    */
-  toJSON(): { code: SandboxErrorCode; message: string; data?: Record<string, unknown> } {
+  override toJSON(): { code: SandboxErrorCode; message: string; data?: Record<string, unknown> } {
     const result: { code: SandboxErrorCode; message: string; data?: Record<string, unknown> } = {
-      code: this.code,
+      code: this.sandboxCode,
       message: this.message,
     }
     if (this.data !== undefined) {

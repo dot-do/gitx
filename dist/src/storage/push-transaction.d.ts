@@ -23,6 +23,7 @@ import type { ObjectType } from '../types/objects';
 import type { DurableObjectStorage } from './types';
 import type { RefLog, RefLogEntry } from '../delta/ref-log';
 import type { BranchProtectionRule } from '../do/branch-protection';
+import { GitXError } from '../errors';
 /** A buffered object awaiting flush during a push transaction. */
 export interface BufferedPushObject {
     sha: string;
@@ -89,7 +90,7 @@ export interface PushTransactionOptions {
 /**
  * Error thrown when the buffer size limit is exceeded.
  */
-export declare class BufferOverflowError extends Error {
+export declare class BufferOverflowError extends GitXError {
     /** Current buffer size in bytes */
     readonly currentBytes: number;
     /** Maximum allowed buffer size in bytes */

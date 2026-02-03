@@ -38,6 +38,7 @@
 
 import type { DurableObjectStorage } from './types'
 import { ObjectIndex } from './object-index'
+import { GitXError } from '../errors'
 import {
   BundleObjectType,
   objectTypeToBundleType,
@@ -306,14 +307,16 @@ interface PendingBundle {
 /**
  * Error thrown during migration operations.
  */
-export class MigrationError extends Error {
+export class MigrationError extends GitXError {
+  readonly migrationCode: MigrationErrorCode
   constructor(
     message: string,
-    public readonly code: MigrationErrorCode,
-    public readonly cause?: Error
+    code: MigrationErrorCode,
+    cause?: Error
   ) {
-    super(message)
+    super(message, code, { cause })
     this.name = 'MigrationError'
+    this.migrationCode = code
   }
 }
 
@@ -884,7 +887,7 @@ export class LooseToBundleMigrator {
     // Build canonical bundle binary using the bundle format module
     const bundleData = createBundle(
       bundle.objects.map((obj) => ({
-        oid: obj.sha,
+        sha: obj.sha,
         type: obj.type,
         data: obj.data,
       }))

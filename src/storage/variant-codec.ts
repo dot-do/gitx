@@ -15,6 +15,7 @@
 
 import { encodeVariant } from 'hyparquet-writer'
 import type { ObjectType } from '../types/objects'
+import { StorageError } from '../errors'
 
 // ============================================================================
 // Constants
@@ -299,7 +300,7 @@ function decodeMetadata(metadata: Uint8Array): string[] {
 function decodeValue(value: Uint8Array, pos: number, dictionary: string[]): { result: unknown; bytesRead: number } {
   const header = value[pos]
   if (header === undefined) {
-    throw new Error(`Invalid VARIANT: no header byte at position ${pos}`)
+    throw new StorageError(`Invalid VARIANT: no header byte at position ${pos}`, 'CORRUPTED')
   }
   const basicType = header & 0x03
 
@@ -324,7 +325,7 @@ function decodeValue(value: Uint8Array, pos: number, dictionary: string[]): { re
       return decodeArray(value, pos, dictionary)
     }
     default:
-      throw new Error(`Unknown VARIANT basic type: ${basicType}`)
+      throw new StorageError(`Unknown VARIANT basic type: ${basicType}`, 'CORRUPTED')
   }
 }
 
@@ -360,7 +361,7 @@ function decodePrimitive(buf: Uint8Array, pos: number, typeId: number): { result
       return { result: str, bytesRead: 5 + length }
     }
     default:
-      throw new Error(`Unknown VARIANT primitive type_id: ${typeId}`)
+      throw new StorageError(`Unknown VARIANT primitive type_id: ${typeId}`, 'CORRUPTED')
   }
 }
 
@@ -370,7 +371,7 @@ function decodePrimitive(buf: Uint8Array, pos: number, typeId: number): { result
 function decodeObject(buf: Uint8Array, pos: number, dictionary: string[]): { result: Record<string, unknown>; bytesRead: number } {
   const header = buf[pos]
   if (header === undefined) {
-    throw new Error(`Invalid VARIANT object: no header byte at position ${pos}`)
+    throw new StorageError(`Invalid VARIANT object: no header byte at position ${pos}`, 'CORRUPTED')
   }
   const offsetSize = ((header >> 2) & 0x03) + 1
   const idSize = ((header >> 4) & 0x03) + 1
@@ -425,7 +426,7 @@ function decodeObject(buf: Uint8Array, pos: number, dictionary: string[]): { res
 function decodeArray(buf: Uint8Array, pos: number, dictionary: string[]): { result: unknown[]; bytesRead: number } {
   const header = buf[pos]
   if (header === undefined) {
-    throw new Error(`Invalid VARIANT array: no header byte at position ${pos}`)
+    throw new StorageError(`Invalid VARIANT array: no header byte at position ${pos}`, 'CORRUPTED')
   }
   const offsetSize = ((header >> 2) & 0x03) + 1
   const isLarge = (header & 0x10) !== 0

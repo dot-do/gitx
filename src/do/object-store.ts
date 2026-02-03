@@ -76,6 +76,7 @@ import {
   splitIntoChunks,
   reassembleChunks
 } from '../storage/chunk-utils'
+import { StorageError } from '../errors'
 
 // ============================================================================
 // Constants
@@ -859,7 +860,7 @@ export class SqliteObjectStore implements BasicObjectStore {
       return firstRow.sha
     }
     if (rows.length > 1) {
-      throw new Error(`Ambiguous SHA prefix: ${prefix}`)
+      throw new StorageError(`Ambiguous SHA prefix: ${prefix}`, 'INVALID_DATA')
     }
 
     // Fall back to objects table (in case object_index is out of sync)
@@ -875,7 +876,7 @@ export class SqliteObjectStore implements BasicObjectStore {
       return firstObjRow.sha
     }
     if (objRows.length > 1) {
-      throw new Error(`Ambiguous SHA prefix: ${prefix}`)
+      throw new StorageError(`Ambiguous SHA prefix: ${prefix}`, 'INVALID_DATA')
     }
 
     return null
@@ -2003,14 +2004,14 @@ export class SqliteObjectStore implements BasicObjectStore {
 function parseAuthorLine(line: string): Author {
   const match = line.match(/^(?:author|committer|tagger) (.+) <(.+)> (\d+) ([+-]\d{4})$/)
   if (!match) {
-    throw new Error(`Invalid author line: ${line}`)
+    throw new StorageError(`Invalid author line: ${line}`, 'CORRUPTED')
   }
   const name = match[1]
   const email = match[2]
   const timestampStr = match[3]
   const timezone = match[4]
   if (!name || !email || !timestampStr || !timezone) {
-    throw new Error(`Invalid author line: ${line}`)
+    throw new StorageError(`Invalid author line: ${line}`, 'CORRUPTED')
   }
   return {
     name,

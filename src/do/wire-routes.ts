@@ -5,7 +5,24 @@
  * to the DO's Hono router. Implements the RepositoryProvider interface by adapting
  * the DO's ObjectStore and SQLite-backed ref storage.
  *
+ * ## Security: Rate Limiting
+ *
+ * This module relies on the rate limiting middleware applied in routes.ts.
+ * Rate limiting is ENABLED BY DEFAULT to protect against abuse:
+ *
+ * - git-receive-pack (push): 30 requests/minute (most restrictive)
+ * - git-upload-pack (fetch/clone): 120 requests/minute
+ * - info/refs: Classified based on service parameter (push or fetch)
+ *
+ * The rate limiter uses a sliding window algorithm and tracks limits by:
+ * - Client IP (CF-Connecting-IP > X-Real-IP > X-Forwarded-For)
+ * - Endpoint type (push, fetch, api, health)
+ *
+ * To disable rate limiting for development/testing ONLY, set DISABLE_RATE_LIMIT=true.
+ *
  * @module do/wire-routes
+ * @see {@link ../middleware/rate-limit.ts} Rate limiting implementation
+ * @see {@link ./routes.ts} Route composition with middleware
  */
 
 import type { Hono } from 'hono'
@@ -33,6 +50,17 @@ import type {
   Ref as UploadPackRef,
 } from '../wire/upload-pack'
 import { generatePackfile } from '../wire/upload-pack'
+import { createLogger, type Logger } from '../utils/logger'
+
+// ============================================================================
+// Module Logger
+// ============================================================================
+
+/**
+ * Structured logger for wire protocol operations.
+ * Outputs JSON-formatted logs for integration with logging infrastructure.
+ */
+const logger: Logger = createLogger({ component: 'wire-routes' })
 
 // ============================================================================
 // Default Server Capabilities
@@ -95,7 +123,9 @@ export class DORepositoryProvider implements RepositoryProvider {
         name: row.name,
       }))
     } catch (error) {
-      console.error('[WireProtocol] Error reading refs:', error)
+      logger.error('Failed to read refs', error instanceof Error ? error : undefined, {
+        operation: 'getRefs',
+      })
       return []
     }
   }
@@ -144,7 +174,11 @@ export class DORepositoryProvider implements RepositoryProvider {
         await this.unpackPackfileIntoTransaction(packData, tx)
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'unpack failed'
-        console.error('[WireProtocol] Unpack error:', msg)
+        logger.error('Packfile unpack failed', error instanceof Error ? error : undefined, {
+          operation: 'receivePack',
+          packDataLength: packData.length,
+          commandCount: commands.length,
+        })
         // If unpack fails, all ref updates fail — no objects written, no refs changed
         return {
           success: false,
@@ -180,7 +214,10 @@ export class DORepositoryProvider implements RepositoryProvider {
     tx: PushTransaction
   ): Promise<void> {
     if (packData.length < 32) {
-      console.warn('[WireProtocol] unpackPackfileIntoTransaction: packfile too short, skipping')
+      logger.warn('Packfile too short, skipping unpack', {
+        operation: 'unpackPackfileIntoTransaction',
+        packDataLength: packData.length,
+      })
       return
     }
 
@@ -201,18 +238,22 @@ export class DORepositoryProvider implements RepositoryProvider {
       maxDeltaDepth: 50,
     })
 
-    console.log(
-      `[WireProtocol] unpackPackfileIntoTransaction: version=${result.version}, objects=${result.objectCount}, bytes=${packData.length}`
-    )
+    logger.info('Packfile unpacked successfully', {
+      operation: 'unpackPackfileIntoTransaction',
+      version: result.version,
+      objectCount: result.objectCount,
+      packDataLength: packData.length,
+    })
 
     // Buffer each unpacked object in the transaction
     for (const obj of result.objects) {
       tx.bufferObject(obj.sha, obj.type, obj.data)
     }
 
-    console.log(
-      `[WireProtocol] unpackPackfileIntoTransaction: buffered ${result.objects.length} objects`
-    )
+    logger.debug('Objects buffered in transaction', {
+      operation: 'unpackPackfileIntoTransaction',
+      bufferedCount: result.objects.length,
+    })
   }
 
   /**
@@ -448,7 +489,10 @@ export function setupWireRoutes(
       return toWebResponse(response)
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Internal error'
-      console.error('[WireProtocol] info/refs error:', error)
+      logger.error('info/refs request failed', error instanceof Error ? error : undefined, {
+        operation: 'infoRefs',
+        namespace: c.req.param('namespace'),
+      })
       return c.text(msg, 500)
     }
   })
@@ -470,7 +514,10 @@ export function setupWireRoutes(
       return toWebResponse(response)
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Internal error'
-      console.error('[WireProtocol] git-upload-pack error:', error)
+      logger.error('git-upload-pack request failed', error instanceof Error ? error : undefined, {
+        operation: 'uploadPack',
+        namespace: c.req.param('namespace'),
+      })
       return c.text(msg, 500)
     }
   })
@@ -492,7 +539,10 @@ export function setupWireRoutes(
       return toWebResponse(response)
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Internal error'
-      console.error('[WireProtocol] git-receive-pack error:', error)
+      logger.error('git-receive-pack request failed', error instanceof Error ? error : undefined, {
+        operation: 'receivePack',
+        namespace: c.req.param('namespace'),
+      })
       return c.text(msg, 500)
     }
   })

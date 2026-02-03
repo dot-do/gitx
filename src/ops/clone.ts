@@ -40,6 +40,32 @@ import { applyDelta } from '../pack/delta'
 import type { GitBackend } from '../core/backend'
 import type { ObjectType } from '../types/objects'
 import * as pako from 'pako'
+import { WireError, StorageError } from '../errors'
+import {
+  PACK_HEADER_SIZE,
+  SHA1_BYTES,
+  UNPACK_PROGRESS_INTERVAL,
+  VARINT_VALUE_MASK,
+  VARINT_CONTINUE_FLAG,
+  VARINT_BITS_PER_BYTE,
+  ZLIB_HEADER_SIZE,
+  ZLIB_ADLER32_SIZE,
+  ZLIB_HEADER_CHECK_DIVISOR,
+  ZLIB_CMF_MULTIPLIER,
+  COMPRESSED_SIZE_MULTIPLIER,
+  COMPRESSED_SIZE_PADDING,
+  ESTIMATED_COMPRESSION_RATIO,
+  PKT_LINE_LENGTH_SIZE,
+  PKT_LINE_MIN_LENGTH,
+  SIDEBAND_MIN_LENGTH,
+  SIDEBAND_PACK_CHECK_SIZE,
+  PACK_SIGNATURE_SIZE,
+  HEX_RADIX,
+  SIDEBAND_CHANNEL_PACK,
+  SIDEBAND_CHANNEL_ERROR,
+  DEBUG_HEX_BYTES,
+  HEX_BYTE_PAD_WIDTH,
+} from '../constants'
 
 const decoder = new TextDecoder()
 
@@ -169,15 +195,19 @@ export function parseCloneUrl(url: string): ParsedCloneUrl {
   if (url.match(/^[^@]+@[^:]+:/)) {
     const match = url.match(/^([^@]+)@([^:]+):(.+)$/)
     if (!match) {
-      throw new Error(`Invalid SSH URL format: ${url}`)
+      throw new WireError(`Invalid SSH URL format: ${url}`, 'INVALID_COMMAND')
     }
     const [, username, host, path] = match
+    if (!host || !path) {
+      throw new WireError(`Invalid SSH URL format: ${url}`, 'INVALID_COMMAND')
+    }
+    const normalizedPath = path.startsWith('/') ? path : '/' + path
     const result: ParsedCloneUrl = {
       protocol: 'ssh',
-      host: host!,
+      host,
       port: null,
-      path: path!.startsWith('/') ? path! : '/' + path,
-      baseUrl: `ssh://${username}@${host}/${path}`
+      path: normalizedPath,
+      baseUrl: `ssh://${username ?? 'git'}@${host}/${path}`,
     }
     if (username !== undefined) result.username = username
     return result
@@ -188,13 +218,13 @@ export function parseCloneUrl(url: string): ParsedCloneUrl {
   try {
     parsedUrl = new URL(url)
   } catch {
-    throw new Error(`Invalid URL format: ${url}`)
+    throw new WireError(`Invalid URL format: ${url}`, 'INVALID_COMMAND')
   }
 
   const protocol = parsedUrl.protocol.replace(':', '')
 
   if (protocol !== 'https' && protocol !== 'http' && protocol !== 'ssh') {
-    throw new Error(`Unsupported protocol: ${protocol}. Only https is currently supported.`)
+    throw new WireError(`Unsupported protocol: ${protocol}. Only https is currently supported.`, 'INVALID_COMMAND')
   }
 
   // Normalize path - ensure it doesn't have double slashes
@@ -281,7 +311,7 @@ export async function discoverRefs(
   const parsed = typeof url === 'string' ? parseCloneUrl(url) : url
 
   if (parsed.protocol === 'ssh') {
-    throw new Error('SSH protocol is not yet supported. Use HTTPS URL instead.')
+    throw new WireError('SSH protocol is not yet supported. Use HTTPS URL instead.', 'INVALID_COMMAND')
   }
 
   const infoRefsUrl = buildInfoRefsUrl(parsed, 'git-upload-pack')
@@ -306,13 +336,13 @@ export async function discoverRefs(
   const response = await fetchFn(infoRefsUrl, { headers })
 
   if (!response.ok) {
-    throw new Error(`Failed to discover refs: ${response.status} ${response.statusText}`)
+    throw new WireError(`Failed to discover refs: ${response.status} ${response.statusText}`, 'NEGOTIATION_TIMEOUT')
   }
 
   // Validate content type
   const contentType = response.headers.get('Content-Type') ?? ''
   if (!contentType.includes('application/x-git-upload-pack-advertisement')) {
-    throw new Error(`Invalid content type: ${contentType}. Server may not support Smart HTTP.`)
+    throw new WireError(`Invalid content type: ${contentType}. Server may not support Smart HTTP.`, 'MALFORMED_PACKET')
   }
 
   // Parse response
@@ -473,11 +503,11 @@ export async function fetchPack(
   const parsed = typeof url === 'string' ? parseCloneUrl(url) : url
 
   if (parsed.protocol === 'ssh') {
-    throw new Error('SSH protocol is not yet supported. Use HTTPS URL instead.')
+    throw new WireError('SSH protocol is not yet supported. Use HTTPS URL instead.', 'INVALID_COMMAND')
   }
 
   if (wants.length === 0) {
-    throw new Error('No refs to fetch')
+    throw new WireError('No refs to fetch', 'INVALID_COMMAND')
   }
 
   const serviceUrl = buildServiceUrl(parsed, 'git-upload-pack')
@@ -510,7 +540,7 @@ export async function fetchPack(
   })
 
   if (!response.ok) {
-    throw new Error(`Failed to fetch pack: ${response.status} ${response.statusText}`)
+    throw new WireError(`Failed to fetch pack: ${response.status} ${response.statusText}`, 'NEGOTIATION_TIMEOUT')
   }
 
   // Get response as ArrayBuffer
@@ -538,7 +568,9 @@ function buildUploadPackRequest(wants: string[], options?: CloneOptions): string
 
   // Add want lines
   for (let i = 0; i < wants.length; i++) {
-    const sha = wants[i]!.toLowerCase()
+    const wantSha = wants[i]
+    if (!wantSha) continue
+    const sha = wantSha.toLowerCase()
     if (i === 0) {
       // First want line includes capabilities
       lines.push(encodePktLine(`want ${sha} ${caps.join(' ')}\n`) as string)
@@ -590,7 +622,7 @@ export function extractPackData(response: Uint8Array): Uint8Array {
   // Skip NAK/ACK lines and find the start of pack data
   while (offset < response.length) {
     // Check for pack signature directly
-    if (response.length - offset >= 4) {
+    if (response.length - offset >= PACK_SIGNATURE_SIZE) {
       const sig = String.fromCharCode(
         response[offset]!,
         response[offset + 1]!,
@@ -604,35 +636,35 @@ export function extractPackData(response: Uint8Array): Uint8Array {
     }
 
     // Read pkt-line length
-    if (offset + 4 > response.length) break
+    if (offset + PKT_LINE_LENGTH_SIZE > response.length) break
 
-    const hexLen = decoder.decode(response.slice(offset, offset + 4))
+    const hexLen = decoder.decode(response.slice(offset, offset + PKT_LINE_LENGTH_SIZE))
 
     // Flush packet
     if (hexLen === '0000') {
-      offset += 4
+      offset += PKT_LINE_LENGTH_SIZE
       continue
     }
 
-    const len = parseInt(hexLen, 16)
-    if (isNaN(len) || len < 4) {
-      offset += 4
+    const len = parseInt(hexLen, HEX_RADIX)
+    if (isNaN(len) || len < PKT_LINE_MIN_LENGTH) {
+      offset += PKT_LINE_LENGTH_SIZE
       continue
     }
 
     // Check for side-band data
-    if (len > 4) {
-      const channelByte = response[offset + 4]
+    if (len > PKT_LINE_MIN_LENGTH) {
+      const channelByte = response[offset + PKT_LINE_LENGTH_SIZE]
 
       // Side-band channel 1 is pack data
-      if (channelByte === 1) {
+      if (channelByte === SIDEBAND_CHANNEL_PACK) {
         // Check if this contains PACK signature
-        if (response.length - offset >= 9) {
+        if (response.length - offset >= SIDEBAND_PACK_CHECK_SIZE) {
           const sig = String.fromCharCode(
-            response[offset + 5]!,
-            response[offset + 6]!,
-            response[offset + 7]!,
-            response[offset + 8]!
+            response[offset + SIDEBAND_MIN_LENGTH]!,
+            response[offset + SIDEBAND_MIN_LENGTH + 1]!,
+            response[offset + SIDEBAND_MIN_LENGTH + 2]!,
+            response[offset + SIDEBAND_MIN_LENGTH + 3]!
           )
           if (sig === 'PACK') {
             // Found pack data in side-band
@@ -643,16 +675,16 @@ export function extractPackData(response: Uint8Array): Uint8Array {
       }
       // Side-band channel 2 is progress (skip)
       // Side-band channel 3 is error
-      else if (channelByte === 3) {
-        const errorMsg = decoder.decode(response.slice(offset + 5, offset + len))
-        throw new Error(`Server error: ${errorMsg}`)
+      else if (channelByte === SIDEBAND_CHANNEL_ERROR) {
+        const errorMsg = decoder.decode(response.slice(offset + SIDEBAND_MIN_LENGTH, offset + len))
+        throw new WireError(`Server error: ${errorMsg}`, 'MALFORMED_PACKET')
       }
     }
 
     offset += len
   }
 
-  throw new Error('No pack data found in response')
+  throw new WireError('No pack data found in response', 'MALFORMED_PACKET')
 }
 
 /**
@@ -670,31 +702,31 @@ function demultiplexSideBand(response: Uint8Array, startOffset: number): Uint8Ar
 
   while (offset < response.length) {
     // Read pkt-line length
-    if (offset + 4 > response.length) break
+    if (offset + PKT_LINE_LENGTH_SIZE > response.length) break
 
-    const hexLen = decoder.decode(response.slice(offset, offset + 4))
+    const hexLen = decoder.decode(response.slice(offset, offset + PKT_LINE_LENGTH_SIZE))
 
     // Flush packet ends the stream
     if (hexLen === '0000') {
       break
     }
 
-    const len = parseInt(hexLen, 16)
-    if (isNaN(len) || len < 5) {
-      offset += 4
+    const len = parseInt(hexLen, HEX_RADIX)
+    if (isNaN(len) || len < SIDEBAND_MIN_LENGTH) {
+      offset += PKT_LINE_LENGTH_SIZE
       continue
     }
 
-    const channelByte = response[offset + 4]
+    const channelByte = response[offset + PKT_LINE_LENGTH_SIZE]
 
     // Side-band channel 1 is pack data
-    if (channelByte === 1) {
-      packParts.push(response.slice(offset + 5, offset + len))
+    if (channelByte === SIDEBAND_CHANNEL_PACK) {
+      packParts.push(response.slice(offset + SIDEBAND_MIN_LENGTH, offset + len))
     }
     // Side-band channel 3 is error
-    else if (channelByte === 3) {
-      const errorMsg = decoder.decode(response.slice(offset + 5, offset + len))
-      throw new Error(`Server error: ${errorMsg}`)
+    else if (channelByte === SIDEBAND_CHANNEL_ERROR) {
+      const errorMsg = decoder.decode(response.slice(offset + SIDEBAND_MIN_LENGTH, offset + len))
+      throw new WireError(`Server error: ${errorMsg}`, 'MALFORMED_PACKET')
     }
     // Channel 2 is progress - ignore
 
@@ -796,7 +828,7 @@ export async function unpackObjects(
   // Pending deltas that need resolution
   const pendingDeltas: PendingDelta[] = []
 
-  let offset = 12 // Skip header
+  let offset = PACK_HEADER_SIZE // Skip header
 
   // First pass: parse all objects
   for (let i = 0; i < header.objectCount; i++) {
@@ -825,9 +857,9 @@ export async function unpackObjects(
     }
 
     if (type === PackObjectType.OBJ_REF_DELTA) {
-      // Read 20-byte base object SHA
-      const baseSha = bytesToHex(packData.slice(offset, offset + 20))
-      offset += 20
+      // Read SHA1_BYTES-byte base object SHA
+      const baseSha = bytesToHex(packData.slice(offset, offset + SHA1_BYTES))
+      offset += SHA1_BYTES
 
       // Decompress delta data (use async for native stream support)
       const { data: deltaData, bytesConsumed } = await decompressObjectAsync(packData, offset, size)
@@ -860,7 +892,7 @@ export async function unpackObjects(
     obj.sha = sha
     objectsBySha.set(sha, obj)
 
-    if (onProgress && (i + 1) % 100 === 0) {
+    if (onProgress && (i + 1) % UNPACK_PROGRESS_INTERVAL === 0) {
       onProgress(`Unpacked ${i + 1}/${header.objectCount} objects...`)
     }
   }
@@ -970,7 +1002,7 @@ export async function unpackObjects(
   }
 
   if (totalUnresolved > 0) {
-    throw new Error(`Failed to resolve ${totalUnresolved} delta objects`)
+    throw new StorageError(`Failed to resolve ${totalUnresolved} delta objects`, 'CORRUPTED')
   }
 
   if (onProgress) {
@@ -996,13 +1028,13 @@ export async function unpackObjects(
 function decodeOfsOffset(data: Uint8Array, offset: number): { baseOffset: number; bytesRead: number } {
   let byte = data[offset]!
   let bytesRead = 1
-  let value = byte & 0x7f
+  let value = byte & VARINT_VALUE_MASK
 
-  while (byte & 0x80) {
+  while (byte & VARINT_CONTINUE_FLAG) {
     byte = data[offset + bytesRead]!
     bytesRead++
     // Each continuation byte adds 1 to account for minimum value
-    value = ((value + 1) << 7) | (byte & 0x7f)
+    value = ((value + 1) << VARINT_BITS_PER_BYTE) | (byte & VARINT_VALUE_MASK)
   }
 
   return { baseOffset: value, bytesRead }
@@ -1033,29 +1065,33 @@ async function decompressObjectAsync(
   offset: number,
   expectedSize: number
 ): Promise<{ data: Uint8Array; bytesConsumed: number }> {
-  const maxCompressedSize = Math.min(data.length - offset, expectedSize * 10 + 1000)
+  const maxCompressedSize = Math.min(
+    data.length - offset,
+    expectedSize * COMPRESSED_SIZE_MULTIPLIER + COMPRESSED_SIZE_PADDING
+  )
 
   // Verify we have a valid zlib header
-  if (data.length - offset < 2) {
-    throw new Error(`Not enough data for zlib header at offset ${offset}`)
+  if (data.length - offset < ZLIB_HEADER_SIZE) {
+    throw new StorageError(`Not enough data for zlib header at offset ${offset}`, 'CORRUPTED')
   }
 
   const cmf = data[offset]!
   const flg = data[offset + 1]!
 
   // Validate zlib header (CMF + FLG should pass checksum: (CMF*256 + FLG) % 31 == 0)
-  if ((cmf * 256 + flg) % 31 !== 0) {
-    const firstBytes = Array.from(data.slice(offset, offset + 16))
-      .map(b => b.toString(16).padStart(2, '0'))
+  if ((cmf * ZLIB_CMF_MULTIPLIER + flg) % ZLIB_HEADER_CHECK_DIVISOR !== 0) {
+    const firstBytes = Array.from(data.slice(offset, offset + DEBUG_HEX_BYTES))
+      .map(b => b.toString(HEX_RADIX).padStart(HEX_BYTE_PAD_WIDTH, '0'))
       .join(' ')
-    throw new Error(
-      `Invalid zlib header at offset ${offset}: ${cmf.toString(16)} ${flg.toString(16)} ` +
-      `(data: ${firstBytes}...)`
+    throw new StorageError(
+      `Invalid zlib header at offset ${offset}: ${cmf.toString(HEX_RADIX)} ${flg.toString(HEX_RADIX)} ` +
+      `(data: ${firstBytes}...)`,
+      'CORRUPTED'
     )
   }
 
-  // Skip the 2-byte zlib header and use inflateRaw
-  const deflateData = data.slice(offset + 2, offset + maxCompressedSize)
+  // Skip the zlib header and use inflateRaw
+  const deflateData = data.slice(offset + ZLIB_HEADER_SIZE, offset + maxCompressedSize)
 
   try {
     // Use Inflate class with raw:true to get strm.total_in
@@ -1063,21 +1099,21 @@ async function decompressObjectAsync(
     inflator.push(deflateData, true)
 
     if (inflator.err !== 0) {
-      throw new Error(`inflateRaw error: ${inflator.msg || 'unknown'}`)
+      throw new StorageError(`inflateRaw error: ${inflator.msg || 'unknown'}`, 'CORRUPTED')
     }
 
     const result = inflator.result as Uint8Array
     if (!result || result.length < expectedSize) {
-      throw new Error(`Decompressed size ${result?.length ?? 0} < expected ${expectedSize}`)
+      throw new StorageError(`Decompressed size ${result?.length ?? 0} < expected ${expectedSize}`, 'CORRUPTED')
     }
 
     // Get bytes consumed from strm.total_in
     const strm = (inflator as unknown as { strm?: { total_in?: number } }).strm
     const deflateConsumed = strm?.total_in ?? 0
 
-    // Total consumed = 2 (header) + deflate data + 4 (adler32 checksum)
+    // Total consumed = header + deflate data + adler32 checksum
     // Note: strm.total_in is just the deflate portion, not the adler32
-    const bytesConsumed = 2 + deflateConsumed + 4
+    const bytesConsumed = ZLIB_HEADER_SIZE + deflateConsumed + ZLIB_ADLER32_SIZE
 
     return {
       data: result.slice(0, expectedSize),
@@ -1089,7 +1125,8 @@ async function decompressObjectAsync(
       const result = pako.inflateRaw(deflateData)
       if (result && result.length >= expectedSize) {
         // Estimate consumed based on typical compression ratio (around 0.4-0.6 for text)
-        const estimated = Math.ceil(expectedSize * 0.5) + 2 + 4
+        const estimated =
+          Math.ceil(expectedSize * ESTIMATED_COMPRESSION_RATIO) + ZLIB_HEADER_SIZE + ZLIB_ADLER32_SIZE
         return {
           data: result.slice(0, expectedSize),
           bytesConsumed: Math.min(estimated, maxCompressedSize),
@@ -1100,12 +1137,13 @@ async function decompressObjectAsync(
     }
 
     // Debug info
-    const firstBytes = Array.from(data.slice(offset, offset + 16))
-      .map(b => b.toString(16).padStart(2, '0'))
+    const firstBytes = Array.from(data.slice(offset, offset + DEBUG_HEX_BYTES))
+      .map(b => b.toString(HEX_RADIX).padStart(HEX_BYTE_PAD_WIDTH, '0'))
       .join(' ')
-    throw new Error(
+    throw new StorageError(
       `Decompression failed: expected ${expectedSize} bytes at offset ${offset} ` +
-      `(data: ${firstBytes}..., available: ${data.length - offset} bytes, error: ${e instanceof Error ? e.message : 'unknown'})`
+      `(data: ${firstBytes}..., available: ${data.length - offset} bytes, error: ${e instanceof Error ? e.message : 'unknown'})`,
+      'CORRUPTED'
     )
   }
 }
@@ -1118,7 +1156,7 @@ async function decompressObjectAsync(
 function bytesToHex(bytes: Uint8Array): string {
   let hex = ''
   for (let i = 0; i < bytes.length; i++) {
-    hex += (bytes[i] ?? 0).toString(16).padStart(2, '0')
+    hex += (bytes[i] ?? 0).toString(HEX_RADIX).padStart(HEX_BYTE_PAD_WIDTH, '0')
   }
   return hex
 }

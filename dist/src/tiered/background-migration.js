@@ -51,6 +51,7 @@
  * await scheduler.runMigrationCycle()
  * ```
  */
+import { validateTableName } from '../utils/sql-validate';
 // ============================================================================
 // Constants
 // ============================================================================
@@ -67,10 +68,10 @@ export const DEFAULT_MIGRATION_CONFIG = {
     backoffMultiplier: 2,
     maxBackoffDelayMs: 60 * 60 * 1000, // 1 hour
 };
-/** Table name for migration state */
-const MIGRATION_STATE_TABLE = 'tier_migration_state';
-/** Table name for migration history */
-const MIGRATION_HISTORY_TABLE = 'tier_migration_history';
+/** Table name for migration state (validated against allowlist) */
+const MIGRATION_STATE_TABLE = validateTableName('tier_migration_state');
+/** Table name for migration history (validated against allowlist) */
+const MIGRATION_HISTORY_TABLE = validateTableName('tier_migration_history');
 // ============================================================================
 // TierMigrationScheduler Class
 // ============================================================================
@@ -364,15 +365,28 @@ export class TierMigrationScheduler {
             };
         }
         const row = rows[0];
-        return {
+        if (!row) {
+            return {
+                consecutiveFailures: 0,
+                lastMigrationAt: null,
+                nextMigrationAt: null,
+                totalMigrated: 0,
+                totalBytesMigrated: 0,
+                paused: false,
+            };
+        }
+        const result = {
             consecutiveFailures: row.consecutive_failures,
             lastMigrationAt: row.last_migration_at,
             nextMigrationAt: row.next_migration_at,
             totalMigrated: row.total_migrated,
             totalBytesMigrated: row.total_bytes_migrated,
             paused: row.paused === 1,
-            pauseReason: row.pause_reason ?? undefined,
         };
+        if (row.pause_reason != null) {
+            result.pauseReason = row.pause_reason;
+        }
+        return result;
     }
     /**
      * Resume migration after it was paused due to errors.
@@ -447,7 +461,6 @@ export class TierMigrationScheduler {
      * Update state after a successful migration cycle.
      */
     async updateStateAfterCycle(result) {
-        const state = await this.getState();
         this.storage.sql.exec(`UPDATE ${MIGRATION_STATE_TABLE}
        SET consecutive_failures = 0,
            last_migration_at = ?,

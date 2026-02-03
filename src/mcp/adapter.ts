@@ -46,6 +46,7 @@
  */
 
 import { gitTools, type MCPToolResult, createGitBindingFromContext, createGitTools, getRepositoryContext } from './tools'
+import { GitXError } from '../errors'
 
 /**
  * JSON-RPC 2.0 error codes and MCP-specific error codes.
@@ -117,9 +118,9 @@ export enum MCPErrorCode {
  * const jsonError = error.toJSON()
  * // { code: -32602, message: 'Missing required field' }
  */
-export class MCPError extends Error {
-  /** The MCP error code */
-  code: MCPErrorCode
+export class MCPError extends GitXError {
+  /** The MCP error code (numeric) */
+  readonly mcpCode: MCPErrorCode
   /** Optional additional error data */
   data?: unknown
 
@@ -131,8 +132,8 @@ export class MCPError extends Error {
    * @param data - Optional additional error data
    */
   constructor(code: MCPErrorCode, message: string, data?: unknown) {
-    super(message)
-    this.code = code
+    super(message, String(code))
+    this.mcpCode = code
     this.data = data
     this.name = 'MCPError'
   }
@@ -142,9 +143,9 @@ export class MCPError extends Error {
    *
    * @returns Object suitable for JSON-RPC error responses
    */
-  toJSON(): { code: MCPErrorCode; message: string; data?: unknown } {
+  override toJSON(): { code: MCPErrorCode; message: string; data?: unknown } {
     const result: { code: MCPErrorCode; message: string; data?: unknown } = {
-      code: this.code,
+      code: this.mcpCode,
       message: this.message,
     }
     if (this.data !== undefined) {
@@ -884,7 +885,7 @@ export class MCPAdapter {
       }
     } catch (error) {
       if (error instanceof MCPError) {
-        return this.errorResponse(request.id, error.code, error.message, error.data)
+        return this.errorResponse(request.id, error.mcpCode, error.message, error.data)
       }
       return this.errorResponse(
         request.id,

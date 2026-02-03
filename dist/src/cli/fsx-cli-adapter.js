@@ -28,17 +28,18 @@
 import * as path from 'path';
 import * as fs from 'fs/promises';
 import { createFSxAdapter } from '../storage/fsx-adapter';
+import { GitXError } from '../errors';
 /**
  * Error thrown by FSx CLI adapter operations.
  */
-export class FSxCLIAdapterError extends Error {
-    code;
+export class FSxCLIAdapterError extends GitXError {
     path;
     constructor(message, code, path) {
-        super(message);
-        this.code = code;
-        this.path = path;
+        super(message, code);
         this.name = 'FSxCLIAdapterError';
+        if (path !== undefined) {
+            this.path = path;
+        }
     }
 }
 // ============================================================================
@@ -90,10 +91,10 @@ function parseIdentityLine(line) {
         return { name: '', email: '', timestamp: 0, timezone: '+0000' };
     }
     return {
-        name: match[1],
-        email: match[2],
-        timestamp: parseInt(match[3], 10),
-        timezone: match[4]
+        name: match[1] ?? '',
+        email: match[2] ?? '',
+        timestamp: parseInt(match[3] ?? '0', 10),
+        timezone: match[4] ?? '+0000'
     };
 }
 /**
@@ -112,6 +113,8 @@ function parseCommitContent(data) {
     let gpgSigLines = [];
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
+        if (line === undefined)
+            continue;
         if (inGpgSig) {
             gpgSigLines.push(line);
             if (line.includes('-----END')) {
@@ -143,14 +146,17 @@ function parseCommitContent(data) {
         }
     }
     const message = lines.slice(messageStart).join('\n');
-    return {
+    const result = {
         tree,
         parents,
         author,
         committer,
-        message,
-        gpgSig
+        message
     };
+    if (gpgSig !== undefined) {
+        result.gpgSig = gpgSig;
+    }
+    return result;
 }
 // ============================================================================
 // Node.js Filesystem Storage Implementation
@@ -567,7 +573,7 @@ export async function isGitRepository(repoPath) {
                 // .git file (worktree) - read the actual gitdir path
                 const content = await fs.readFile(gitPath, 'utf8');
                 const match = content.match(/^gitdir:\s*(.+)$/m);
-                if (match) {
+                if (match && match[1]) {
                     const actualGitDir = path.resolve(repoPath, match[1].trim());
                     return await isValidGitDir(actualGitDir);
                 }
@@ -647,7 +653,7 @@ export async function createFSxCLIAdapter(repoPath, options) {
                 // .git file (worktree)
                 const content = await fs.readFile(gitPath, 'utf8');
                 const match = content.match(/^gitdir:\s*(.+)$/m);
-                if (match) {
+                if (match && match[1]) {
                     gitDir = path.resolve(repoPath, match[1].trim());
                 }
                 else {

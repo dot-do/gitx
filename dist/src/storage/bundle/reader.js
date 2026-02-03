@@ -11,11 +11,12 @@
  *
  * @module storage/bundle/reader
  */
-import { parseBundle, lookupEntryByOid, } from './format';
+import { parseBundle, lookupEntryBySha, } from './format';
+import { GitXError } from '../../errors';
 /** Error for reader operations */
-export class BundleReaderError extends Error {
+export class BundleReaderError extends GitXError {
     constructor(message) {
-        super(message);
+        super(message, 'BUNDLE_READER_ERROR');
         this.name = 'BundleReaderError';
     }
 }
@@ -44,28 +45,28 @@ export class InMemoryBundleReader {
     get entryCount() {
         return this.bundle.header.entryCount;
     }
-    /** Read a single object by OID */
-    readObject(oid) {
-        const entry = lookupEntryByOid(this.bundle.entries, oid);
+    /** Read a single object by SHA */
+    readObject(sha) {
+        const entry = lookupEntryBySha(this.bundle.entries, sha);
         if (!entry)
             return null;
         return {
-            oid: entry.oid,
+            sha: entry.sha,
             type: entry.type,
             data: this.bundle.data.slice(entry.offset, entry.offset + entry.size),
         };
     }
     /** Check if an object exists in the bundle */
-    hasObject(oid) {
-        return lookupEntryByOid(this.bundle.entries, oid) !== null;
+    hasObject(sha) {
+        return lookupEntryBySha(this.bundle.entries, sha) !== null;
     }
-    /** List all OIDs in sorted order */
-    listOids() {
-        return this.bundle.entries.map((e) => e.oid);
+    /** List all SHAs in sorted order */
+    listShas() {
+        return this.bundle.entries.map((e) => e.sha);
     }
-    /** Get index entry metadata for an OID without reading data */
-    getEntry(oid) {
-        return lookupEntryByOid(this.bundle.entries, oid);
+    /** Get index entry metadata for a SHA without reading data */
+    getEntry(sha) {
+        return lookupEntryBySha(this.bundle.entries, sha);
     }
     /** Iterate over all objects in the bundle */
     [Symbol.iterator]() {
@@ -80,7 +81,7 @@ export class InMemoryBundleReader {
                 return {
                     done: false,
                     value: {
-                        oid: entry.oid,
+                        sha: entry.sha,
                         type: entry.type,
                         data: data.slice(entry.offset, entry.offset + entry.size),
                     },
@@ -122,30 +123,30 @@ export class R2BundleReader {
             maxCacheBytes: config?.maxCacheBytes ?? 256 * 1024 * 1024,
         };
     }
-    /** Read a single object from a bundle by OID */
-    async readObject(bundleKey, oid) {
+    /** Read a single object from a bundle by SHA */
+    async readObject(bundleKey, sha) {
         const cached = await this.loadBundle(bundleKey);
-        return cached.reader.readObject(oid);
+        return cached.reader.readObject(sha);
     }
     /** Read a byte range from an object */
-    async readObjectRange(bundleKey, oid, start, end) {
+    async readObjectRange(bundleKey, sha, start, end) {
         // If storage supports range reads and bundle is not cached, use range read
         // Otherwise fall back to full bundle load
         const cached = await this.loadBundle(bundleKey);
-        const entry = cached.reader.getEntry(oid);
+        const entry = cached.reader.getEntry(sha);
         if (!entry)
-            throw new BundleReaderError(`Object not found: ${oid}`);
+            throw new BundleReaderError(`Object not found: ${sha}`);
         const totalSize = entry.size;
         const actualStart = Math.min(Math.max(0, start), totalSize);
         const actualEnd = end !== undefined ? Math.min(Math.max(actualStart, end), totalSize) : totalSize;
         if (actualStart >= totalSize) {
-            return { oid, type: entry.type, totalSize, offset: actualStart, data: new Uint8Array(0), truncated: false };
+            return { sha, type: entry.type, totalSize, offset: actualStart, data: new Uint8Array(0), truncated: false };
         }
-        const obj = cached.reader.readObject(oid);
+        const obj = cached.reader.readObject(sha);
         if (!obj)
-            throw new BundleReaderError(`Object not found: ${oid}`);
+            throw new BundleReaderError(`Object not found: ${sha}`);
         return {
-            oid,
+            sha,
             type: entry.type,
             totalSize,
             offset: actualStart,
@@ -154,26 +155,26 @@ export class R2BundleReader {
         };
     }
     /** Batch read multiple objects from a single bundle */
-    async readObjectsBatch(bundleKey, oids) {
-        if (oids.length === 0)
+    async readObjectsBatch(bundleKey, shas) {
+        if (shas.length === 0)
             return [];
         const cached = await this.loadBundle(bundleKey);
-        return oids.map((oid) => cached.reader.readObject(oid));
+        return shas.map((sha) => cached.reader.readObject(sha));
     }
     /** Check if an object exists in a bundle */
-    async hasObject(bundleKey, oid) {
+    async hasObject(bundleKey, sha) {
         const cached = await this.loadBundle(bundleKey);
-        return cached.reader.hasObject(oid);
+        return cached.reader.hasObject(sha);
     }
-    /** List all OIDs in a bundle */
-    async listOids(bundleKey) {
+    /** List all SHAs in a bundle */
+    async listShas(bundleKey) {
         const cached = await this.loadBundle(bundleKey);
-        return cached.reader.listOids();
+        return cached.reader.listShas();
     }
     /** Get index entry metadata without reading object data */
-    async getEntry(bundleKey, oid) {
+    async getEntry(bundleKey, sha) {
         const cached = await this.loadBundle(bundleKey);
-        return cached.reader.getEntry(oid);
+        return cached.reader.getEntry(sha);
     }
     /** Get cache statistics */
     getCacheStats() {

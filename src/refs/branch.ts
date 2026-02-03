@@ -30,6 +30,7 @@
  */
 
 import { RefStorage, isValidSha } from './storage'
+import { GitXError } from '../errors'
 
 // Import shared validation utilities
 import {
@@ -244,7 +245,7 @@ export interface SetUpstreamOptions {
  * }
  * ```
  */
-export class BranchError extends Error {
+export class BranchError extends GitXError {
   /**
    * Create a new BranchError.
    *
@@ -254,10 +255,10 @@ export class BranchError extends Error {
    */
   constructor(
     message: string,
-    public readonly code: BranchErrorCode,
+    code: BranchErrorCode,
     public readonly branchName?: string
   ) {
-    super(message)
+    super(message, code)
     this.name = 'BranchError'
   }
 }

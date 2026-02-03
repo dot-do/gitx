@@ -23,35 +23,34 @@
  */
 import { parquetWriteBuffer } from 'hyparquet-writer';
 import { parquetReadObjects } from 'hyparquet';
-import { isValidSha } from '../types/objects';
+import { isValidSha, isValidObjectType } from '../types/objects';
 import { encodeObjectBatch, detectStorageMode, buildR2Key, } from './variant-codec';
 import { GIT_OBJECTS_SCHEMA } from './parquet-schemas';
 import { BloomCache } from './bloom-cache';
 import { hashObject } from '../utils/hash';
 import { AsyncMutex, ReadWriteLock } from '../utils/async-mutex';
 import { NOOP_METRICS } from './metrics';
+import { validateTableName } from '../utils/sql-validate';
 // ============================================================================
 // Write-Ahead Log (WAL)
 // ============================================================================
-/** SQLite table name for write buffer WAL */
-const WRITE_BUFFER_WAL_TABLE = 'write_buffer_wal';
+/** SQLite table name for write buffer WAL (validated against allowlist) */
+const WRITE_BUFFER_WAL_TABLE = validateTableName('write_buffer_wal');
 // ============================================================================
 // Compaction Journal
 // ============================================================================
-/** SQLite table name for compaction journal */
-const COMPACTION_JOURNAL_TABLE = 'compaction_journal';
+/** SQLite table name for compaction journal (validated against allowlist) */
+const COMPACTION_JOURNAL_TABLE = validateTableName('compaction_journal');
 // ============================================================================
 // Type Guards
 // ============================================================================
-function isValidObjectType(t) {
-    return t === 'blob' || t === 'tree' || t === 'commit' || t === 'tag';
-}
 function isValidStorageMode(s) {
     return s === 'inline' || s === 'r2' || s === 'lfs';
 }
 // ============================================================================
 // Constants
 // ============================================================================
+const encoder = new TextEncoder();
 /** Default maximum objects to buffer before flushing to Parquet */
 const DEFAULT_FLUSH_THRESHOLD = 1000;
 /** Default maximum buffer size in bytes before flushing */
@@ -85,7 +84,6 @@ export class ParquetStore {
     codec;
     objectFileKeys = [];
     tombstones = new Set();
-    initialized = false;
     initPromise;
     onFlush;
     _compactionNeeded = false;
@@ -168,7 +166,7 @@ export class ParquetStore {
         await this.recoverCompaction();
         // Recover any un-flushed WAL entries into the buffer
         await this.recoverWAL();
-        this.initialized = true;
+        // initialization complete
     }
     /**
      * Recover from interrupted compaction by checking the journal.
@@ -260,8 +258,10 @@ export class ParquetStore {
                 sha: row.sha,
                 type: row.type,
                 data,
-                path: row.path ?? undefined,
             };
+            if (row.path != null) {
+                buffObj.path = row.path;
+            }
             this.buffer.push(buffObj);
             this.bufferIndex.set(row.sha, buffObj);
             this.bufferBytes += data.length;
@@ -305,7 +305,10 @@ export class ParquetStore {
                 this.walEntryIds.push(walIdRows[0].id);
             }
             // Buffer the object for Parquet write
-            const buffObj2 = { sha, type, data, path };
+            const buffObj2 = { sha, type, data };
+            if (path !== undefined) {
+                buffObj2.path = path;
+            }
             this.buffer.push(buffObj2);
             this.bufferIndex.set(sha, buffObj2);
             this.bufferBytes += data.length;
@@ -519,6 +522,7 @@ export class ParquetStore {
                 const batch = encodeObjectBatch(objects, { r2Prefix: `${this.prefix}/raw` });
                 const buffer = parquetWriteBuffer({
                     codec: this.codec,
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
                     schema: GIT_OBJECTS_SCHEMA,
                     columnData: [
                         { name: 'sha', data: batch.shas },
@@ -538,7 +542,7 @@ export class ParquetStore {
                 // Generate a deterministic key from the sorted SHAs so re-flushing the
                 // same buffer produces the same R2 key (idempotent).
                 const sortedShas = objects.map(o => o.sha).sort();
-                const shaDigest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sortedShas.join('')));
+                const shaDigest = await crypto.subtle.digest('SHA-256', encoder.encode(sortedShas.join('')));
                 const fileId = Array.from(new Uint8Array(shaDigest.slice(0, 16)))
                     .map(b => b.toString(16).padStart(2, '0'))
                     .join('');
@@ -652,7 +656,7 @@ export class ParquetStore {
                             const data = rawData instanceof Uint8Array
                                 ? rawData
                                 : typeof rawData === 'string'
-                                    ? new TextEncoder().encode(rawData)
+                                    ? encoder.encode(rawData)
                                     : new Uint8Array(rawData);
                             allObjects.push({ sha, type, data });
                         }
@@ -690,6 +694,7 @@ export class ParquetStore {
             const batch = encodeObjectBatch(allObjects, { r2Prefix: `${this.prefix}/raw` });
             const buffer = parquetWriteBuffer({
                 codec: this.codec,
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 schema: GIT_OBJECTS_SCHEMA,
                 columnData: [
                     { name: 'sha', data: batch.shas },
@@ -781,7 +786,7 @@ export class ParquetStore {
             const content = rawData instanceof Uint8Array
                 ? rawData
                 : typeof rawData === 'string'
-                    ? new TextEncoder().encode(rawData)
+                    ? encoder.encode(rawData)
                     : new Uint8Array(rawData);
             return { type, content };
         }

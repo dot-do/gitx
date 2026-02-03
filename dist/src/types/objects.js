@@ -48,18 +48,22 @@ export { SHA1_PATTERN, SHA256_PATTERN, ZERO_SHA, ZERO_SHA256, isValidSha1, isVal
  * ```
  */
 export const SHA_PATTERN = SHA1_PATTERN;
+// Import and re-export validation utilities from core
+// These are used locally and also exported for consumers
+import { VALID_MODES as _VALID_MODES, isValidMode as _isValidMode, isValidObjectType as _isValidObjectType, } from '../../core/objects/types';
+export const VALID_MODES = _VALID_MODES;
 /**
- * Valid file modes in Git.
- *
- * @description
- * The set of valid mode strings for tree entries:
- * - '100644': Regular file (non-executable)
- * - '100755': Executable file
- * - '040000': Directory (tree)
- * - '120000': Symbolic link
- * - '160000': Git submodule (gitlink)
+ * Validate a Git object type string.
  */
-export const VALID_MODES = new Set(['100644', '100755', '040000', '120000', '160000']);
+export function isValidObjectType(type) {
+    return _isValidObjectType(type);
+}
+/**
+ * Validate a tree entry mode string.
+ */
+export function isValidMode(mode) {
+    return _isValidMode(mode);
+}
 /**
  * Validate a SHA hash string (supports both SHA-1 and SHA-256).
  *
@@ -137,44 +141,6 @@ export function isValidShortSha(sha) {
     return typeof sha === 'string' && SHORT_SHA_PATTERN.test(sha);
 }
 /**
- * Validate a Git object type string.
- *
- * @description
- * Checks if a string is one of the four valid Git object types.
- *
- * @param type - The string to validate
- * @returns True if the string is a valid object type
- *
- * @example
- * ```typescript
- * if (isValidObjectType(input)) {
- *   // input is 'blob' | 'tree' | 'commit' | 'tag'
- * }
- * ```
- */
-export function isValidObjectType(type) {
-    return type === 'blob' || type === 'tree' || type === 'commit' || type === 'tag';
-}
-/**
- * Validate a tree entry mode string.
- *
- * @description
- * Checks if a string is a valid Git tree entry mode.
- *
- * @param mode - The mode string to validate
- * @returns True if the mode is valid
- *
- * @example
- * ```typescript
- * if (isValidMode('100644')) {
- *   console.log('Valid regular file mode')
- * }
- * ```
- */
-export function isValidMode(mode) {
-    return VALID_MODES.has(mode);
-}
-/**
  * Validate a tree entry object.
  *
  * @description
@@ -194,7 +160,7 @@ export function isValidMode(mode) {
  */
 export function validateTreeEntry(entry) {
     if (!isValidMode(entry.mode)) {
-        return { isValid: false, error: `Invalid mode: ${entry.mode}. Valid modes: ${Array.from(VALID_MODES).join(', ')}` };
+        return { isValid: false, error: `Invalid mode: ${entry.mode}. Valid modes: ${Array.from(_VALID_MODES).join(', ')}` };
     }
     if (!entry.name || typeof entry.name !== 'string') {
         return { isValid: false, error: 'Entry name is required and must be a string' };
@@ -271,8 +237,9 @@ export function validateCommit(commit) {
         return { isValid: false, error: `Invalid tree SHA: ${commit.tree}` };
     }
     for (let i = 0; i < commit.parents.length; i++) {
-        if (!isValidSha(commit.parents[i])) {
-            return { isValid: false, error: `Invalid parent SHA at index ${i}: ${commit.parents[i]}` };
+        const parent = commit.parents[i];
+        if (parent === undefined || !isValidSha(parent)) {
+            return { isValid: false, error: `Invalid parent SHA at index ${i}: ${parent}` };
         }
     }
     const authorResult = validateAuthor(commit.author);
@@ -819,7 +786,7 @@ export function parseCommit(data) {
     let messageStartIndex = 0;
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
-        if (line === '') {
+        if (line === undefined || line === '') {
             // Empty line separates headers from message
             messageStartIndex = i + 1;
             break;
@@ -891,7 +858,7 @@ export function parseTag(data) {
     let messageStartIndex = 0;
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
-        if (line === '') {
+        if (line === undefined || line === '') {
             // Empty line separates headers from message
             messageStartIndex = i + 1;
             break;
@@ -913,14 +880,17 @@ export function parseTag(data) {
         }
     }
     const message = lines.slice(messageStartIndex).join('\n');
-    return {
+    const result = {
         type: 'tag',
         data: data.slice(nullIndex + 1),
         object,
         objectType,
         name,
-        tagger: tagger ?? undefined,
         message
     };
+    if (tagger !== null) {
+        result.tagger = tagger;
+    }
+    return result;
 }
 //# sourceMappingURL=objects.js.map

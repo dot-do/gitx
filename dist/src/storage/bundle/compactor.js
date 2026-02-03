@@ -16,11 +16,10 @@
  * @module storage/bundle/compactor
  */
 import { BUNDLE_HEADER_SIZE, BUNDLE_INDEX_ENTRY_SIZE, DEFAULT_MAX_BUNDLE_SIZE, createBundle, parseBundle, } from './format';
-export class CompactionError extends Error {
-    cause;
+import { GitXError } from '../../errors';
+export class CompactionError extends GitXError {
     constructor(message, cause) {
-        super(message);
-        this.cause = cause;
+        super(message, 'COMPACTION_ERROR', { cause });
         this.name = 'CompactionError';
     }
 }
@@ -157,15 +156,15 @@ export class BundleCompactor {
                 for (const entry of bundle.entries) {
                     // Check liveness
                     if (isLive) {
-                        const live = await isLive(entry.oid);
+                        const live = await isLive(entry.sha);
                         if (!live)
                             continue;
                     }
                     // Skip duplicates (object may exist in multiple bundles)
-                    if (liveObjects.some((o) => o.oid === entry.oid))
+                    if (liveObjects.some((o) => o.sha === entry.sha))
                         continue;
                     const objectData = data.slice(entry.offset, entry.offset + entry.size);
-                    liveObjects.push({ oid: entry.oid, type: entry.type, data: objectData });
+                    liveObjects.push({ sha: entry.sha, type: entry.type, data: objectData });
                 }
             }
             catch {

@@ -20,6 +20,8 @@
 // Constants
 // ============================================================================
 
+import { StorageError } from '../errors'
+
 /**
  * Maximum chunk size for optimal DO SQLite pricing (2MB).
  * DO SQLite charges per row read/write regardless of size up to 2MB.
@@ -238,8 +240,9 @@ export function reassembleChunks(chunks: Uint8Array[], totalSize?: number): Uint
 
   // Validate if totalSize provided
   if (totalSize !== undefined && actualSize !== totalSize) {
-    throw new Error(
-      `Chunk reassembly size mismatch: expected ${totalSize}, got ${actualSize}`
+    throw new StorageError(
+      `Chunk reassembly size mismatch: expected ${totalSize}, got ${actualSize}`,
+      'CHECKSUM_MISMATCH'
     )
   }
 
@@ -291,17 +294,18 @@ export function extractRange(
 
   // Validate range
   if (offset < 0) {
-    throw new Error(`Invalid offset: ${offset} must be non-negative`)
+    throw new StorageError(`Invalid offset: ${offset} must be non-negative`, 'INVALID_DATA')
   }
   if (length < 0) {
-    throw new Error(`Invalid length: ${length} must be non-negative`)
+    throw new StorageError(`Invalid length: ${length} must be non-negative`, 'INVALID_DATA')
   }
   if (offset >= totalSize) {
-    throw new Error(`Range out of bounds: offset=${offset} exceeds size=${totalSize}`)
+    throw new StorageError(`Range out of bounds: offset=${offset} exceeds size=${totalSize}`, 'INVALID_DATA')
   }
   if (offset + length > totalSize) {
-    throw new Error(
-      `Range out of bounds: offset=${offset} + length=${length} exceeds size=${totalSize}`
+    throw new StorageError(
+      `Range out of bounds: offset=${offset} + length=${length} exceeds size=${totalSize}`,
+      'INVALID_DATA'
     )
   }
 
@@ -315,7 +319,7 @@ export function extractRange(
   if (neededChunks.length === 1) {
     const chunk = neededChunks[0]
     if (chunk === undefined) {
-      throw new Error('Chunk is undefined')
+      throw new StorageError('Chunk is undefined', 'NOT_FOUND')
     }
     const startOffset = offset - startChunk * chunkSize
     return chunk.slice(startOffset, startOffset + length)

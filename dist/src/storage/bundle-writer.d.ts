@@ -8,6 +8,7 @@
  * - Write bundle header and index on flush
  */
 import { BundleObjectType } from './bundle-format';
+import { GitXError } from '../errors';
 export interface BundleWriterConfig {
     maxBundleSize?: number;
     storagePrefix?: string;
@@ -40,9 +41,8 @@ export interface BundleWriterFinalMetadata {
     totalObjects: number;
     bundleIds: string[];
 }
-export declare class BundleWriterError extends Error {
-    readonly cause?: Error | undefined;
-    constructor(message: string, cause?: Error | undefined);
+export declare class BundleWriterError extends GitXError {
+    constructor(message: string, cause?: Error);
 }
 export type RotationCallback = (event: BundleRotationEvent) => void;
 /**
@@ -70,11 +70,11 @@ export declare class BundleWriter {
     get currentBundleSize(): number;
     get remainingCapacity(): number;
     get totalBundlesWritten(): number;
-    hasObject(oid: string): boolean;
+    hasObject(sha: string): boolean;
     canAccept(bytes: number): boolean;
-    add(oid: string, type: BundleObjectType, data: Uint8Array): Promise<void>;
+    add(sha: string, type: BundleObjectType, data: Uint8Array): Promise<void>;
     addBatch(objects: Array<{
-        oid: string;
+        sha: string;
         type: BundleObjectType;
         data: Uint8Array;
     }>): Promise<void>;

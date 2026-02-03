@@ -82,6 +82,8 @@
  * @see {@link ParquetTransformer} - Parquet format transformation
  */
 
+import { GitXError } from '../errors'
+
 // ============================================================================
 // Types and Interfaces
 // ============================================================================
@@ -744,7 +746,7 @@ export interface StopResult {
  * @class CDCError
  * @extends Error
  */
-export class CDCError extends Error {
+export class CDCError extends GitXError {
   /**
    * Creates a new CDCError.
    *
@@ -755,9 +757,9 @@ export class CDCError extends Error {
   constructor(
     public readonly type: CDCErrorType,
     message: string,
-    public readonly cause?: Error
+    cause?: Error
   ) {
-    super(message)
+    super(message, type, { cause })
     this.name = 'CDCError'
   }
 }

@@ -11,18 +11,19 @@
  * +----------------+
  * | ...            |
  * +----------------+
- * | Index          |  - Sorted array of {oid, offset, size, type} for binary search
+ * | Index          |  - Sorted array of {sha, offset, size, type} for binary search
  * +----------------+
  *
  * Design notes:
  * - Header is fixed 64 bytes with XOR checksum for integrity
- * - Index is sorted by OID to enable O(log n) binary search lookups
- * - OIDs are stored as 20-byte binary SHA-1 (not hex) in index for compactness
+ * - Index is sorted by SHA to enable O(log n) binary search lookups
+ * - SHAs are stored as 20-byte binary (not hex) in index for compactness
  * - All multi-byte integers are big-endian
  * - Offsets are absolute (from bundle start) and use uint64 for large bundles
  *
  * @module storage/bundle/format
  */
+import { GitXError } from '../../errors';
 // ============================================================================
 // Constants
 // ============================================================================
@@ -32,7 +33,7 @@ export const BUNDLE_MAGIC = 'BNDL';
 export const BUNDLE_VERSION = 1;
 /** Fixed size of the bundle header in bytes */
 export const BUNDLE_HEADER_SIZE = 64;
-/** Size of each index entry: 20 (OID) + 8 (offset) + 4 (size) + 1 (type) = 33 bytes */
+/** Size of each index entry: 20 (SHA) + 8 (offset) + 4 (size) + 1 (type) = 33 bytes */
 export const BUNDLE_INDEX_ENTRY_SIZE = 33;
 /** Maximum number of entries a single bundle can hold (uint32 max) */
 export const MAX_BUNDLE_ENTRIES = 0xffffffff;
@@ -55,39 +56,39 @@ export var BundleObjectType;
 // Error Classes
 // ============================================================================
 /** Thrown when bundle format is invalid (wrong magic, version, etc.) */
-export class BundleFormatError extends Error {
+export class BundleFormatError extends GitXError {
     constructor(message) {
-        super(message);
+        super(message, 'BUNDLE_FORMAT_ERROR');
         this.name = 'BundleFormatError';
     }
 }
 /** Thrown when bundle data integrity check fails */
-export class BundleCorruptedError extends Error {
+export class BundleCorruptedError extends GitXError {
     constructor(message) {
-        super(message);
+        super(message, 'BUNDLE_CORRUPTED');
         this.name = 'BundleCorruptedError';
     }
 }
 /** Thrown when bundle index is malformed */
-export class BundleIndexError extends Error {
+export class BundleIndexError extends GitXError {
     constructor(message) {
-        super(message);
+        super(message, 'BUNDLE_INDEX_ERROR');
         this.name = 'BundleIndexError';
     }
 }
 // ============================================================================
-// OID Conversion Helpers
+// SHA Conversion Helpers
 // ============================================================================
-/** Convert 40-char hex OID to 20-byte binary */
-export function oidToBytes(oid) {
+/** Convert 40-char hex SHA to 20-byte binary */
+export function shaToBytes(sha) {
     const bytes = new Uint8Array(20);
     for (let i = 0; i < 40; i += 2) {
-        bytes[i / 2] = parseInt(oid.slice(i, i + 2), 16) || 0;
+        bytes[i / 2] = parseInt(sha.slice(i, i + 2), 16) || 0;
     }
     return bytes;
 }
-/** Convert 20-byte binary to 40-char hex OID */
-export function bytesToOid(bytes) {
+/** Convert 20-byte binary to 40-char hex SHA */
+export function bytesToSha(bytes) {
     return Array.from(bytes)
         .map((b) => b.toString(16).padStart(2, '0'))
         .join('');
@@ -210,15 +211,15 @@ export function parseBundleIndex(data, entryCount) {
         throw new BundleIndexError(`Index truncated: expected ${expectedSize} bytes for ${entryCount} entries, got ${data.length}`);
     }
     const entries = [];
-    const seenOids = new Set();
+    const seenShas = new Set();
     for (let i = 0; i < entryCount; i++) {
         const base = i * BUNDLE_INDEX_ENTRY_SIZE;
-        const oidBytes = data.slice(base, base + 20);
-        const oid = bytesToOid(oidBytes);
-        if (seenOids.has(oid)) {
-            throw new BundleIndexError(`Duplicate OID in index: ${oid}`);
+        const shaBytes = data.slice(base, base + 20);
+        const sha = bytesToSha(shaBytes);
+        if (seenShas.has(sha)) {
+            throw new BundleIndexError(`Duplicate SHA in index: ${sha}`);
         }
-        seenOids.add(oid);
+        seenShas.add(sha);
         const view = new DataView(data.buffer, data.byteOffset + base + 20, 8);
         const offset = Number(view.getBigUint64(0, false));
         const size = ((data[base + 28] ?? 0) << 24) |
@@ -229,21 +230,21 @@ export function parseBundleIndex(data, entryCount) {
         if (type < 1 || type > 4) {
             throw new BundleIndexError(`Invalid object type: ${type}`);
         }
-        entries.push({ oid, offset, size, type });
+        entries.push({ sha, offset, size, type });
     }
-    entries.sort((a, b) => a.oid.localeCompare(b.oid));
+    entries.sort((a, b) => a.sha.localeCompare(b.sha));
     return entries;
 }
 /** Serialize sorted index entries to binary */
 export function createBundleIndex(entries) {
     if (entries.length === 0)
         return new Uint8Array(0);
-    const sorted = [...entries].sort((a, b) => a.oid.localeCompare(b.oid));
+    const sorted = [...entries].sort((a, b) => a.sha.localeCompare(b.sha));
     const indexData = new Uint8Array(sorted.length * BUNDLE_INDEX_ENTRY_SIZE);
     for (let i = 0; i < sorted.length; i++) {
         const entry = sorted[i];
         const base = i * BUNDLE_INDEX_ENTRY_SIZE;
-        indexData.set(oidToBytes(entry.oid), base);
+        indexData.set(shaToBytes(entry.sha), base);
         const view = new DataView(indexData.buffer, base + 20, 8);
         view.setBigUint64(0, BigInt(entry.offset), false);
         indexData[base + 28] = (entry.size >> 24) & 0xff;
@@ -254,8 +255,8 @@ export function createBundleIndex(entries) {
     }
     return indexData;
 }
-/** Binary search for an entry by OID in a sorted entry array */
-export function lookupEntryByOid(entries, oid) {
+/** Binary search for an entry by SHA in a sorted entry array */
+export function lookupEntryBySha(entries, sha) {
     if (entries.length === 0)
         return null;
     let left = 0;
@@ -263,7 +264,7 @@ export function lookupEntryByOid(entries, oid) {
     while (left <= right) {
         const mid = Math.floor((left + right) / 2);
         const midEntry = entries[mid];
-        const cmp = oid.localeCompare(midEntry.oid);
+        const cmp = sha.localeCompare(midEntry.sha);
         if (cmp === 0)
             return midEntry;
         if (cmp < 0)
@@ -288,7 +289,7 @@ export function createBundle(objects) {
         header.set(bundleChecksum, 48);
         return header;
     }
-    const sorted = [...objects].sort((a, b) => a.oid.localeCompare(b.oid));
+    const sorted = [...objects].sort((a, b) => a.sha.localeCompare(b.sha));
     let dataSize = 0;
     for (const obj of sorted)
         dataSize += obj.data.length;
@@ -302,7 +303,7 @@ export function createBundle(objects) {
     for (const obj of sorted) {
         dataSection.set(obj.data, offset);
         entries.push({
-            oid: obj.oid,
+            sha: obj.sha,
             offset: BUNDLE_HEADER_SIZE + offset,
             size: obj.data.length,
             type: obj.type,
@@ -340,10 +341,10 @@ export function parseBundle(data, options) {
     if (options?.verify) {
         for (const entry of entries) {
             if (entry.offset + entry.size > header.indexOffset) {
-                throw new BundleCorruptedError(`Entry ${entry.oid} extends beyond data section: offset=${entry.offset}, size=${entry.size}`);
+                throw new BundleCorruptedError(`Entry ${entry.sha} extends beyond data section: offset=${entry.offset}, size=${entry.size}`);
             }
             if (entry.offset < BUNDLE_HEADER_SIZE) {
-                throw new BundleCorruptedError(`Entry ${entry.oid} overlaps header: offset=${entry.offset}`);
+                throw new BundleCorruptedError(`Entry ${entry.sha} overlaps header: offset=${entry.offset}`);
             }
         }
     }

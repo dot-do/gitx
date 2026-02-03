@@ -31,6 +31,7 @@
  * }
  */
 import type { ObjectType } from '../types/objects';
+import { GitXError } from '../errors';
 /**
  * Configuration for the filesystem adapter.
  *
@@ -563,11 +564,7 @@ export type FSAdapterErrorCode = 'NOT_A_GIT_REPO' | 'OBJECT_NOT_FOUND' | 'REF_NO
  *   }
  * }
  */
-export declare class FSAdapterError extends Error {
-    /** Error code for programmatic handling */
-    readonly code: FSAdapterErrorCode;
-    /** Optional path related to the error */
-    readonly path?: string | undefined;
+export declare class FSAdapterError extends GitXError {
     /**
      * Creates a new FSAdapterError.
      *
@@ -575,11 +572,13 @@ export declare class FSAdapterError extends Error {
      * @param code - Error code for programmatic handling
      * @param path - Optional path related to the error
      */
+    /** Optional path related to the error */
+    readonly path?: string | undefined;
     constructor(message: string, 
     /** Error code for programmatic handling */
     code: FSAdapterErrorCode, 
     /** Optional path related to the error */
-    path?: string | undefined);
+    path?: string);
 }
 /**
  * Check if a directory is a git repository.

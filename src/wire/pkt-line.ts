@@ -53,6 +53,8 @@
  * ```
  */
 
+import { WireError } from '../errors'
+
 // ============================================================================
 // Protocol Constants
 // ============================================================================
@@ -262,7 +264,7 @@ export interface PktLineStreamResult {
 export function encodePktLine(data: PktLineInput): string | Uint8Array {
   // Validate data size before processing
   if (data.length > MAX_PKT_LINE_DATA) {
-    throw new Error(`Data too large: ${data.length} bytes exceeds maximum ${MAX_PKT_LINE_DATA}`)
+    throw new WireError(`Data too large: ${data.length} bytes exceeds maximum ${MAX_PKT_LINE_DATA}`, 'MALFORMED_PACKET')
   }
 
   if (typeof data === 'string') {
@@ -384,7 +386,7 @@ export function decodePktLine(input: PktLineInput): DecodedPktLine {
   // SECURITY: Validate packet size immediately after parsing to prevent DoS attacks
   // This check must happen BEFORE any data processing to reject oversized packets early
   if (length > MAX_PKT_LINE_SIZE) {
-    throw new Error(`Packet too large: ${length} bytes exceeds maximum ${MAX_PKT_LINE_SIZE}`)
+    throw new WireError(`Packet too large: ${length} bytes exceeds maximum ${MAX_PKT_LINE_SIZE}`, 'MALFORMED_PACKET')
   }
 
   // Check if we have enough data

@@ -42,6 +42,7 @@
  */
 
 import type { DurableObjectStorage } from './types'
+import { StorageError } from '../errors'
 
 /**
  * Storage tiers for object location.
@@ -250,14 +251,14 @@ export interface RecordLocationOptions {
  */
 function validateSha(sha: string): void {
   if (!sha || sha.length !== 40) {
-    throw new Error(`Invalid SHA format: ${sha}`)
+    throw new StorageError(`Invalid SHA format: ${sha}`, 'INVALID_DATA')
   }
   if (!/^[0-9a-z-]{40}$/.test(sha)) {
-    throw new Error(`Invalid SHA format: ${sha}`)
+    throw new StorageError(`Invalid SHA format: ${sha}`, 'INVALID_DATA')
   }
   // Reject strings that are just one character repeated
   if (/^(.)\1{39}$/.test(sha)) {
-    throw new Error(`Invalid SHA format: ${sha}`)
+    throw new StorageError(`Invalid SHA format: ${sha}`, 'INVALID_DATA')
   }
 }
 

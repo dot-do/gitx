@@ -39,6 +39,7 @@
  * ```
  */
 import type { StorageBackend } from '../storage/backend';
+import { GitXError } from '../errors';
 /**
  * Type discriminator for reference types.
  *
@@ -164,8 +165,7 @@ export interface ResolvedRef {
  * }
  * ```
  */
-export declare class RefError extends Error {
-    readonly code: RefErrorCode;
+export declare class RefError extends GitXError {
     readonly refName?: string | undefined;
     /**
      * Create a new RefError.

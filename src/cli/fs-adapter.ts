@@ -38,6 +38,7 @@ import type { ObjectType } from '../types/objects'
 import { parsePackIndex, lookupObject as lookupPackObject, type PackIndex } from '../pack/index'
 import { parsePackHeader, decodeTypeAndSize, PackObjectType, packObjectTypeToString } from '../pack/format'
 import { applyDelta } from '../pack/delta'
+import { GitXError } from '../errors'
 
 // ============================================================================
 // Configuration
@@ -652,7 +653,7 @@ export type FSAdapterErrorCode =
  *   }
  * }
  */
-export class FSAdapterError extends Error {
+export class FSAdapterError extends GitXError {
   /**
    * Creates a new FSAdapterError.
    *
@@ -660,15 +661,20 @@ export class FSAdapterError extends Error {
    * @param code - Error code for programmatic handling
    * @param path - Optional path related to the error
    */
+  /** Optional path related to the error */
+  readonly path?: string | undefined
   constructor(
     message: string,
     /** Error code for programmatic handling */
-    public readonly code: FSAdapterErrorCode,
+    code: FSAdapterErrorCode,
     /** Optional path related to the error */
-    public readonly path?: string
+    path?: string
   ) {
-    super(message)
+    super(message, code)
     this.name = 'FSAdapterError'
+    if (path !== undefined) {
+      this.path = path
+    }
   }
 }
 

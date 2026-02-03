@@ -45,6 +45,7 @@
  * )
  */
 import { gitTools, createGitBindingFromContext, createGitTools, getRepositoryContext } from './tools';
+import { GitXError } from '../errors';
 /**
  * JSON-RPC 2.0 error codes and MCP-specific error codes.
  *
@@ -114,9 +115,9 @@ export var MCPErrorCode;
  * const jsonError = error.toJSON()
  * // { code: -32602, message: 'Missing required field' }
  */
-export class MCPError extends Error {
-    /** The MCP error code */
-    code;
+export class MCPError extends GitXError {
+    /** The MCP error code (numeric) */
+    mcpCode;
     /** Optional additional error data */
     data;
     /**
@@ -127,8 +128,8 @@ export class MCPError extends Error {
      * @param data - Optional additional error data
      */
     constructor(code, message, data) {
-        super(message);
-        this.code = code;
+        super(message, String(code));
+        this.mcpCode = code;
         this.data = data;
         this.name = 'MCPError';
     }
@@ -139,7 +140,7 @@ export class MCPError extends Error {
      */
     toJSON() {
         const result = {
-            code: this.code,
+            code: this.mcpCode,
             message: this.message,
         };
         if (this.data !== undefined) {
@@ -195,6 +196,14 @@ export class MCPAdapter {
     resources = new Map();
     /** @internal */
     prompts = new Map();
+    /** @internal Build a success response with proper id handling */
+    successResponse(id, result) {
+        const response = { jsonrpc: '2.0', result };
+        if (id !== undefined) {
+            response.id = id;
+        }
+        return response;
+    }
     /**
      * Create a new MCP adapter instance.
      *
@@ -606,7 +615,7 @@ export class MCPAdapter {
         }
         catch (error) {
             if (error instanceof MCPError) {
-                return this.errorResponse(request.id, error.code, error.message, error.data);
+                return this.errorResponse(request.id, error.mcpCode, error.message, error.data);
             }
             return this.errorResponse(request.id, MCPErrorCode.INTERNAL_ERROR, error instanceof Error ? error.message : 'Internal error');
         }
@@ -624,29 +633,25 @@ export class MCPAdapter {
      */
     handleInitialize(request) {
         const params = request.params || {};
-        const protocolVersion = params.protocolVersion || '2024-11-05';
+        const protocolVersion = params['protocolVersion'] || '2024-11-05';
         const capabilities = {};
         if (this.hasCapability('tools')) {
-            capabilities.tools = {};
+            capabilities['tools'] = {};
         }
         if (this.hasCapability('resources')) {
-            capabilities.resources = {};
+            capabilities['resources'] = {};
         }
         if (this.hasCapability('prompts')) {
-            capabilities.prompts = {};
+            capabilities['prompts'] = {};
         }
-        return {
-            jsonrpc: '2.0',
-            id: request.id,
-            result: {
-                protocolVersion,
-                serverInfo: {
-                    name: this.config.name,
-                    version: this.config.version,
-                },
-                capabilities,
+        return this.successResponse(request.id, {
+            protocolVersion,
+            serverInfo: {
+                name: this.config.name,
+                version: this.config.version,
             },
-        };
+            capabilities,
+        });
     }
     /**
      * Handle tools/list request.
@@ -658,13 +663,7 @@ export class MCPAdapter {
         if (!this.hasCapability('tools')) {
             return this.errorResponse(request.id, MCPErrorCode.CAPABILITY_NOT_SUPPORTED, 'Tools capability is not supported');
         }
-        return {
-            jsonrpc: '2.0',
-            id: request.id,
-            result: {
-                tools: this.listTools(),
-            },
-        };
+        return this.successResponse(request.id, { tools: this.listTools() });
     }
     /**
      * Handle tools/call request.
@@ -677,8 +676,8 @@ export class MCPAdapter {
             return this.errorResponse(request.id, MCPErrorCode.CAPABILITY_NOT_SUPPORTED, 'Tools capability is not supported');
         }
         const params = request.params || {};
-        const toolName = params.name;
-        const toolArgs = (params.arguments || {});
+        const toolName = params['name'];
+        const toolArgs = (params['arguments'] || {});
         const tool = this.tools.get(toolName);
         if (!tool) {
             // Use TOOL_NOT_FOUND (which equals METHOD_NOT_FOUND) for non-existent tools
@@ -692,27 +691,19 @@ export class MCPAdapter {
         // Execute tool
         try {
             const result = await tool.handler(toolArgs);
-            return {
-                jsonrpc: '2.0',
-                id: request.id,
-                result,
-            };
+            return this.successResponse(request.id, result);
         }
         catch (error) {
             // Tool execution errors are returned as successful responses with isError flag
-            return {
-                jsonrpc: '2.0',
-                id: request.id,
-                result: {
-                    content: [
-                        {
-                            type: 'text',
-                            text: error instanceof Error ? error.message : String(error),
-                        },
-                    ],
-                    isError: true,
-                },
-            };
+            return this.successResponse(request.id, {
+                content: [
+                    {
+                        type: 'text',
+                        text: error instanceof Error ? error.message : String(error),
+                    },
+                ],
+                isError: true,
+            });
         }
     }
     /**
@@ -740,7 +731,7 @@ export class MCPAdapter {
                 if (!propSchema)
                     continue;
                 // Type validation
-                const expectedType = propSchema.type;
+                const expectedType = propSchema['type'];
                 const valueType = Array.isArray(value) ? 'array' : typeof value;
                 if (expectedType && valueType !== expectedType) {
                     errors.push(`Parameter '${key}' has invalid type: expected ${expectedType}, got ${valueType}`);
@@ -748,10 +739,10 @@ export class MCPAdapter {
                 // Pattern validation for strings
                 if (expectedType === 'string' &&
                     typeof value === 'string' &&
-                    propSchema.pattern) {
-                    const pattern = new RegExp(propSchema.pattern);
+                    propSchema['pattern']) {
+                    const pattern = new RegExp(propSchema['pattern']);
                     if (!pattern.test(value)) {
-                        errors.push(`Parameter '${key}' does not match pattern: ${propSchema.pattern}`);
+                        errors.push(`Parameter '${key}' does not match pattern: ${propSchema['pattern']}`);
                     }
                 }
             }
@@ -774,11 +765,7 @@ export class MCPAdapter {
             mimeType: r.mimeType,
             description: r.description,
         }));
-        return {
-            jsonrpc: '2.0',
-            id: request.id,
-            result: { resources },
-        };
+        return this.successResponse(request.id, { resources });
     }
     /**
      * Handle resources/read request.
@@ -791,7 +778,7 @@ export class MCPAdapter {
             return this.errorResponse(request.id, MCPErrorCode.CAPABILITY_NOT_SUPPORTED, 'Resources capability is not supported');
         }
         const params = request.params || {};
-        const uri = params.uri;
+        const uri = params['uri'];
         const resource = this.resources.get(uri);
         if (!resource) {
             return this.errorResponse(request.id, MCPErrorCode.RESOURCE_NOT_FOUND, `Resource not found: ${uri}`);
@@ -801,19 +788,15 @@ export class MCPAdapter {
             const result = await resource.handler();
             content = result.content;
         }
-        return {
-            jsonrpc: '2.0',
-            id: request.id,
-            result: {
-                contents: [
-                    {
-                        uri: resource.uri,
-                        mimeType: resource.mimeType,
-                        text: content,
-                    },
-                ],
-            },
-        };
+        return this.successResponse(request.id, {
+            contents: [
+                {
+                    uri: resource.uri,
+                    mimeType: resource.mimeType,
+                    text: content,
+                },
+            ],
+        });
     }
     /**
      * Handle prompts/list request.
@@ -830,11 +813,7 @@ export class MCPAdapter {
             description: p.description,
             arguments: p.arguments,
         }));
-        return {
-            jsonrpc: '2.0',
-            id: request.id,
-            result: { prompts },
-        };
+        return this.successResponse(request.id, { prompts });
     }
     /**
      * Handle prompts/get request.
@@ -847,8 +826,8 @@ export class MCPAdapter {
             return this.errorResponse(request.id, MCPErrorCode.CAPABILITY_NOT_SUPPORTED, 'Prompts capability is not supported');
         }
         const params = request.params || {};
-        const name = params.name;
-        const args = (params.arguments || {});
+        const name = params['name'];
+        const args = (params['arguments'] || {});
         const prompt = this.prompts.get(name);
         if (!prompt) {
             return this.errorResponse(request.id, MCPErrorCode.PROMPT_NOT_FOUND, `Prompt not found: ${name}`);
@@ -858,11 +837,7 @@ export class MCPAdapter {
             const result = await prompt.handler(args);
             messages = result.messages;
         }
-        return {
-            jsonrpc: '2.0',
-            id: request.id,
-            result: { messages },
-        };
+        return this.successResponse(request.id, { messages });
     }
     /**
      * Create an error response.
@@ -874,13 +849,13 @@ export class MCPAdapter {
      * @internal
      */
     errorResponse(id, code, message, data) {
-        const response = {
-            jsonrpc: '2.0',
-            id,
-            error: { code, message },
-        };
+        const error = { code, message };
         if (data !== undefined) {
-            response.error.data = data;
+            error.data = data;
+        }
+        const response = { jsonrpc: '2.0', error };
+        if (id !== undefined) {
+            response.id = id;
         }
         return response;
     }

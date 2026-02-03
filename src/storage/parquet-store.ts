@@ -45,13 +45,14 @@ import type { SQLStorage } from './types'
 import { hashObject } from '../utils/hash'
 import { AsyncMutex, ReadWriteLock } from '../utils/async-mutex'
 import { type StorageMetrics, NOOP_METRICS } from './metrics'
+import { validateTableName } from '../utils/sql-validate'
 
 // ============================================================================
 // Write-Ahead Log (WAL)
 // ============================================================================
 
-/** SQLite table name for write buffer WAL */
-const WRITE_BUFFER_WAL_TABLE = 'write_buffer_wal'
+/** SQLite table name for write buffer WAL (validated against allowlist) */
+const WRITE_BUFFER_WAL_TABLE = validateTableName('write_buffer_wal')
 
 /** WAL entry structure */
 interface WALEntry {
@@ -67,8 +68,8 @@ interface WALEntry {
 // Compaction Journal
 // ============================================================================
 
-/** SQLite table name for compaction journal */
-const COMPACTION_JOURNAL_TABLE = 'compaction_journal'
+/** SQLite table name for compaction journal (validated against allowlist) */
+const COMPACTION_JOURNAL_TABLE = validateTableName('compaction_journal')
 
 /** Status values for compaction journal entries */
 type CompactionJournalStatus = 'in_progress' | 'written'

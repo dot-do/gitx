@@ -26,14 +26,14 @@ BUNDLE_MAGIC, BUNDLE_VERSION, BUNDLE_HEADER_SIZE, BUNDLE_INDEX_ENTRY_SIZE, MAX_B
 BundleObjectType, 
 // Error classes
 BundleFormatError, BundleCorruptedError, BundleIndexError, 
-// OID helpers
-oidToBytes, bytesToOid, 
+// SHA helpers
+shaToBytes, bytesToSha, 
 // Checksum
 computeBundleChecksum, verifyBundleChecksum, 
 // Header
 parseBundleHeader, createBundleHeader, 
 // Index
-parseBundleIndex, createBundleIndex, lookupEntryByOid, 
+parseBundleIndex, createBundleIndex, lookupEntryBySha, 
 // Bundle assembly
 createBundle, parseBundle, 
 // Type converters

@@ -14,6 +14,7 @@ import {
   BUNDLE_INDEX_ENTRY_SIZE,
   createBundle
 } from './bundle-format'
+import { GitXError } from '../errors'
 
 // Configuration types
 export interface BundleWriterConfig {
@@ -60,12 +61,12 @@ export interface BundleWriterFinalMetadata {
 }
 
 // Error class for BundleWriter operations
-export class BundleWriterError extends Error {
+export class BundleWriterError extends GitXError {
   constructor(
     message: string,
-    public readonly cause?: Error
+    cause?: Error
   ) {
-    super(message)
+    super(message, 'BUNDLE_WRITER_ERROR', { cause })
     this.name = 'BundleWriterError'
   }
 }
@@ -135,8 +136,8 @@ export class BundleWriter {
     return this._totalBundlesWritten
   }
 
-  hasObject(oid: string): boolean {
-    return this.objects.has(oid)
+  hasObject(sha: string): boolean {
+    return this.objects.has(sha)
   }
 
   canAccept(bytes: number): boolean {
@@ -144,13 +145,13 @@ export class BundleWriter {
     return projectedSize <= this._config.maxBundleSize
   }
 
-  async add(oid: string, type: BundleObjectType, data: Uint8Array): Promise<void> {
+  async add(sha: string, type: BundleObjectType, data: Uint8Array): Promise<void> {
     if (this._closed) {
       throw new BundleWriterError('Cannot add to closed writer')
     }
 
-    if (this.objects.has(oid)) {
-      throw new BundleWriterError(`Duplicate OID: ${oid}`)
+    if (this.objects.has(sha)) {
+      throw new BundleWriterError(`Duplicate SHA: ${sha}`)
     }
 
     const entrySize = data.length + BUNDLE_INDEX_ENTRY_SIZE
@@ -170,14 +171,14 @@ export class BundleWriter {
     }
 
     // Add object to current bundle
-    this.objects.set(oid, { type, data })
+    this.objects.set(sha, { type, data })
   }
 
   async addBatch(
-    objects: Array<{ oid: string; type: BundleObjectType; data: Uint8Array }>
+    objects: Array<{ sha: string; type: BundleObjectType; data: Uint8Array }>
   ): Promise<void> {
     for (const obj of objects) {
-      await this.add(obj.oid, obj.type, obj.data)
+      await this.add(obj.sha, obj.type, obj.data)
     }
   }
 
@@ -238,8 +239,8 @@ export class BundleWriter {
     }
 
     // Build bundle
-    const objectsArray = Array.from(this.objects.entries()).map(([oid, obj]) => ({
-      oid,
+    const objectsArray = Array.from(this.objects.entries()).map(([sha, obj]) => ({
+      sha,
       type: obj.type,
       data: obj.data
     }))

@@ -25,6 +25,7 @@ import type { DurableObjectStorage } from './types'
 import type { RefLog, RefLogEntry } from '../delta/ref-log'
 import type { BranchProtectionRule, RefUpdateForProtection } from '../do/branch-protection'
 import { checkBranchProtection } from '../do/branch-protection'
+import { GitXError } from '../errors'
 
 // ============================================================================
 // Types
@@ -103,7 +104,7 @@ export interface PushTransactionOptions {
 /**
  * Error thrown when the buffer size limit is exceeded.
  */
-export class BufferOverflowError extends Error {
+export class BufferOverflowError extends GitXError {
   /** Current buffer size in bytes */
   readonly currentBytes: number
   /** Maximum allowed buffer size in bytes */
@@ -114,7 +115,8 @@ export class BufferOverflowError extends Error {
   constructor(currentBytes: number, maxBytes: number, objectBytes: number) {
     super(
       `Buffer overflow: adding ${objectBytes} bytes would exceed limit ` +
-        `(current: ${currentBytes}, max: ${maxBytes})`
+        `(current: ${currentBytes}, max: ${maxBytes})`,
+      'BUFFER_OVERFLOW'
     )
     this.name = 'BufferOverflowError'
     this.currentBytes = currentBytes

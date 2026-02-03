@@ -3,8 +3,9 @@
  *
  * @module delta/errors
  */
-export declare class DeltaError extends Error {
-    constructor(message: string);
+import { GitXError } from '../errors';
+export declare class DeltaError extends GitXError {
+    constructor(message: string, code?: string);
 }
 export declare class DeltaVersionError extends DeltaError {
     readonly version: number;

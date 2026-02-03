@@ -7,15 +7,14 @@
  * @module export/iceberg/catalog
  */
 import { r2PathWithPrefix } from '../../utils/r2-path';
+import { GitXError } from '../../errors';
 /**
  * Catalog error.
  */
-export class CatalogError extends Error {
-    code;
+export class CatalogError extends GitXError {
     details;
     constructor(message, code, details) {
-        super(message);
-        this.code = code;
+        super(message, code);
         this.details = details;
         this.name = 'CatalogError';
     }
@@ -23,11 +22,11 @@ export class CatalogError extends Error {
 /**
  * Error thrown when a ref name fails validation.
  */
-export class InvalidRefNameError extends Error {
+export class InvalidRefNameError extends GitXError {
     refName;
     reason;
     constructor(refName, reason) {
-        super(`Invalid ref name "${refName}": ${reason}`);
+        super(`Invalid ref name "${refName}": ${reason}`, 'INVALID_REF_NAME');
         this.refName = refName;
         this.reason = reason;
         this.name = 'InvalidRefNameError';
@@ -362,7 +361,8 @@ export class R2DataCatalog {
      */
     extractVersionFromPath(metadataPath) {
         const match = metadataPath.match(/\/v(\d+)\.metadata\.json$/);
-        return match ? parseInt(match[1], 10) : 1;
+        const versionStr = match?.[1];
+        return versionStr !== undefined ? parseInt(versionStr, 10) : 1;
     }
     /**
      * Checks if an error is a precondition failed error (412).
@@ -425,10 +425,6 @@ export class R2DataCatalog {
     }
     r2Path(location) {
         return r2PathWithPrefix(location, this.prefix || undefined);
-    }
-    getMetadataVersion(metadata) {
-        // Extract version from snapshot log or default to 1
-        return (metadata.metadata_log?.length ?? 0) + 1;
     }
     validateRequirement(metadata, req) {
         switch (req.type) {

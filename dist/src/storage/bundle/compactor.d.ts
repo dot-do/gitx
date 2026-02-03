@@ -15,6 +15,7 @@
  *
  * @module storage/bundle/compactor
  */
+import { GitXError } from '../../errors';
 /** R2-compatible storage for compaction (needs read + write + delete + list) */
 export interface CompactorStorage {
     /** Read a bundle from storage */
@@ -76,10 +77,9 @@ export interface CompactionResult {
     durationMs: number;
 }
 /** Predicate to determine if an object is still live (not garbage collected) */
-export type LiveObjectPredicate = (oid: string) => boolean | Promise<boolean>;
-export declare class CompactionError extends Error {
-    readonly cause?: Error | undefined;
-    constructor(message: string, cause?: Error | undefined);
+export type LiveObjectPredicate = (sha: string) => boolean | Promise<boolean>;
+export declare class CompactionError extends GitXError {
+    constructor(message: string, cause?: Error);
 }
 /**
  * BundleCompactor merges and defragments R2 bundles.

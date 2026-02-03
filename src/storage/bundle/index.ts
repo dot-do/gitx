@@ -44,9 +44,9 @@ export {
   BundleCorruptedError,
   BundleIndexError,
 
-  // OID helpers
-  oidToBytes,
-  bytesToOid,
+  // SHA helpers
+  shaToBytes,
+  bytesToSha,
 
   // Checksum
   computeBundleChecksum,
@@ -59,7 +59,7 @@ export {
   // Index
   parseBundleIndex,
   createBundleIndex,
-  lookupEntryByOid,
+  lookupEntryBySha,
 
   // Bundle assembly
   createBundle,

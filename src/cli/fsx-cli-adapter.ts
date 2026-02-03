@@ -31,6 +31,7 @@ import * as fs from 'fs/promises'
 import { createFSxAdapter, type FSxFileStorage } from '../storage/fsx-adapter'
 import type { StorageBackend } from '../storage/backend'
 import type { ObjectType, TreeEntry as CoreTreeEntry } from '../types/objects'
+import { GitXError } from '../errors'
 
 // Re-export canonical types for consumers
 export type { CoreTreeEntry }
@@ -181,14 +182,18 @@ export type FSxCLIAdapterErrorCode =
 /**
  * Error thrown by FSx CLI adapter operations.
  */
-export class FSxCLIAdapterError extends Error {
+export class FSxCLIAdapterError extends GitXError {
+  readonly path?: string | undefined
   constructor(
     message: string,
-    public readonly code: FSxCLIAdapterErrorCode,
-    public readonly path?: string
+    code: FSxCLIAdapterErrorCode,
+    path?: string
   ) {
-    super(message)
+    super(message, code)
     this.name = 'FSxCLIAdapterError'
+    if (path !== undefined) {
+      this.path = path
+    }
   }
 }
 

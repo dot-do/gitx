@@ -47,6 +47,7 @@
  * const output = await result
  */
 import { type MCPToolResult } from './tools';
+import { GitXError } from '../errors';
 /**
  * MCP SDK Error codes - JSON-RPC 2.0 standard codes and MCP-specific codes.
  *
@@ -93,9 +94,9 @@ export declare enum MCPSDKErrorCode {
  *   'Tool "unknown" not found'
  * )
  */
-export declare class MCPSDKError extends Error {
-    /** The error code */
-    code: MCPSDKErrorCode;
+export declare class MCPSDKError extends GitXError {
+    /** The SDK error code */
+    readonly sdkCode: MCPSDKErrorCode;
     /** Optional additional error data */
     data?: unknown;
     /**

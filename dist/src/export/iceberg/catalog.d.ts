@@ -7,6 +7,7 @@
  * @module export/iceberg/catalog
  */
 import type { TableIdentifier, TableMetadata, TableUpdate, TableRequirement } from './types';
+import { GitXError } from '../../errors';
 /**
  * R2 Data Catalog configuration.
  */
@@ -23,15 +24,14 @@ export interface R2CatalogConfig {
 /**
  * Catalog error.
  */
-export declare class CatalogError extends Error {
-    readonly code: 'NOT_FOUND' | 'ALREADY_EXISTS' | 'CONFLICT' | 'INTERNAL';
+export declare class CatalogError extends GitXError {
     readonly details?: Record<string, unknown> | undefined;
     constructor(message: string, code: 'NOT_FOUND' | 'ALREADY_EXISTS' | 'CONFLICT' | 'INTERNAL', details?: Record<string, unknown> | undefined);
 }
 /**
  * Error thrown when a ref name fails validation.
  */
-export declare class InvalidRefNameError extends Error {
+export declare class InvalidRefNameError extends GitXError {
     readonly refName: string;
     readonly reason: string;
     constructor(refName: string, reason: string);
@@ -153,7 +153,6 @@ export declare class R2DataCatalog {
     dropTable(namespace: string, table: string, purge?: boolean): Promise<void>;
     private catalogPath;
     private r2Path;
-    private getMetadataVersion;
     private validateRequirement;
     /**
      * Validates a TableUpdate object has the required structure for its action type.

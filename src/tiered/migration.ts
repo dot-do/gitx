@@ -52,6 +52,7 @@
  */
 
 import { StorageTier, ObjectLocation } from '../storage/object-index'
+import { GitXError } from '../errors'
 
 /**
  * Migration policy configuration.
@@ -489,7 +490,7 @@ export interface AccessMetrics {
  * }
  * ```
  */
-export class MigrationError extends Error {
+export class MigrationError extends GitXError {
   /** Always false for error objects */
   public readonly success: boolean = false
 
@@ -498,6 +499,15 @@ export class MigrationError extends Error {
 
   /** Reason for rollback (from cause error) */
   public readonly rollbackReason?: string
+
+  /** SHA of the object being migrated */
+  public readonly sha: string
+
+  /** Source storage tier */
+  public readonly sourceTier: StorageTier
+
+  /** Target storage tier */
+  public readonly targetTier: StorageTier
 
   /**
    * Creates a new MigrationError.
@@ -511,14 +521,17 @@ export class MigrationError extends Error {
    */
   constructor(
     message: string,
-    public readonly code: string,
-    public readonly sha: string,
-    public readonly sourceTier: StorageTier,
-    public readonly targetTier: StorageTier,
-    public readonly cause?: Error
+    code: string,
+    sha: string,
+    sourceTier: StorageTier,
+    targetTier: StorageTier,
+    cause?: Error
   ) {
-    super(message)
+    super(message, code, { cause })
     this.name = 'MigrationError'
+    this.sha = sha
+    this.sourceTier = sourceTier
+    this.targetTier = targetTier
     if (cause?.message !== undefined) {
       this.rollbackReason = cause.message
     }

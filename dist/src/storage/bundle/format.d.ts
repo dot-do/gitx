@@ -11,25 +11,26 @@
  * +----------------+
  * | ...            |
  * +----------------+
- * | Index          |  - Sorted array of {oid, offset, size, type} for binary search
+ * | Index          |  - Sorted array of {sha, offset, size, type} for binary search
  * +----------------+
  *
  * Design notes:
  * - Header is fixed 64 bytes with XOR checksum for integrity
- * - Index is sorted by OID to enable O(log n) binary search lookups
- * - OIDs are stored as 20-byte binary SHA-1 (not hex) in index for compactness
+ * - Index is sorted by SHA to enable O(log n) binary search lookups
+ * - SHAs are stored as 20-byte binary (not hex) in index for compactness
  * - All multi-byte integers are big-endian
  * - Offsets are absolute (from bundle start) and use uint64 for large bundles
  *
  * @module storage/bundle/format
  */
+import { GitXError } from '../../errors';
 /** Magic bytes identifying a bundle file */
 export declare const BUNDLE_MAGIC = "BNDL";
 /** Current bundle format version */
 export declare const BUNDLE_VERSION = 1;
 /** Fixed size of the bundle header in bytes */
 export declare const BUNDLE_HEADER_SIZE = 64;
-/** Size of each index entry: 20 (OID) + 8 (offset) + 4 (size) + 1 (type) = 33 bytes */
+/** Size of each index entry: 20 (SHA) + 8 (offset) + 4 (size) + 1 (type) = 33 bytes */
 export declare const BUNDLE_INDEX_ENTRY_SIZE = 33;
 /** Maximum number of entries a single bundle can hold (uint32 max) */
 export declare const MAX_BUNDLE_ENTRIES = 4294967295;
@@ -61,8 +62,8 @@ export interface BundleHeader {
 }
 /** A single entry in the bundle index */
 export interface BundleIndexEntry {
-    /** 40-character hex SHA-1 OID */
-    oid: string;
+    /** 40-character hex SHA-1 identifier */
+    sha: string;
     /** Absolute byte offset of the object data from bundle start */
     offset: number;
     /** Size of the object data in bytes */
@@ -78,26 +79,27 @@ export interface Bundle {
 }
 /** A single git object extracted from a bundle */
 export interface BundleObject {
-    oid: string;
+    /** 40-character hex SHA-1 identifier */
+    sha: string;
     type: BundleObjectType;
     data: Uint8Array;
 }
 /** Thrown when bundle format is invalid (wrong magic, version, etc.) */
-export declare class BundleFormatError extends Error {
+export declare class BundleFormatError extends GitXError {
     constructor(message: string);
 }
 /** Thrown when bundle data integrity check fails */
-export declare class BundleCorruptedError extends Error {
+export declare class BundleCorruptedError extends GitXError {
     constructor(message: string);
 }
 /** Thrown when bundle index is malformed */
-export declare class BundleIndexError extends Error {
+export declare class BundleIndexError extends GitXError {
     constructor(message: string);
 }
-/** Convert 40-char hex OID to 20-byte binary */
-export declare function oidToBytes(oid: string): Uint8Array;
-/** Convert 20-byte binary to 40-char hex OID */
-export declare function bytesToOid(bytes: Uint8Array): string;
+/** Convert 40-char hex SHA to 20-byte binary */
+export declare function shaToBytes(sha: string): Uint8Array;
+/** Convert 20-byte binary to 40-char hex SHA */
+export declare function bytesToSha(bytes: Uint8Array): string;
 /** Compute checksum over bundle excluding the checksum bytes (48-63) in header */
 export declare function computeBundleChecksum(data: Uint8Array): Uint8Array;
 /** Verify bundle checksum by comparing stored vs computed */
@@ -116,11 +118,11 @@ export declare function createBundleHeader(options: {
 export declare function parseBundleIndex(data: Uint8Array, entryCount: number): BundleIndexEntry[];
 /** Serialize sorted index entries to binary */
 export declare function createBundleIndex(entries: BundleIndexEntry[]): Uint8Array;
-/** Binary search for an entry by OID in a sorted entry array */
-export declare function lookupEntryByOid(entries: BundleIndexEntry[], oid: string): BundleIndexEntry | null;
+/** Binary search for an entry by SHA in a sorted entry array */
+export declare function lookupEntryBySha(entries: BundleIndexEntry[], sha: string): BundleIndexEntry | null;
 /** Create a complete bundle from an array of objects */
 export declare function createBundle(objects: Array<{
-    oid: string;
+    sha: string;
     type: BundleObjectType;
     data: Uint8Array;
 }>): Uint8Array;

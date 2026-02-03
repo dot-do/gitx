@@ -60,6 +60,7 @@
  * await pool.shutdown()
  */
 import { EventEmitter } from 'events';
+import { GitXError } from '../errors';
 /**
  * Sandbox error codes.
  *
@@ -113,13 +114,11 @@ export declare enum SandboxErrorCode {
  *   }
  * }
  */
-export declare class SandboxError extends Error {
+export declare class SandboxError extends GitXError {
     /** The error code identifying the type of error */
-    code: SandboxErrorCode;
+    readonly sandboxCode: SandboxErrorCode;
     /** Optional additional error data */
     data?: Record<string, unknown>;
-    /** Stack trace (inherited from Error) */
-    stack?: string;
     /**
      * Create a new sandbox error.
      * @param code - The error code

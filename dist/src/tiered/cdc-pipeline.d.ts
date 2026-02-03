@@ -81,6 +81,7 @@
  * @see {@link CDCEventCapture} - Event capture from git operations
  * @see {@link ParquetTransformer} - Parquet format transformation
  */
+import { GitXError } from '../errors';
 /**
  * CDC Event Types representing different git operations.
  *
@@ -652,9 +653,8 @@ export interface StopResult {
  * @class CDCError
  * @extends Error
  */
-export declare class CDCError extends Error {
+export declare class CDCError extends GitXError {
     readonly type: CDCErrorType;
-    readonly cause?: Error | undefined;
     /**
      * Creates a new CDCError.
      *
@@ -662,7 +662,7 @@ export declare class CDCError extends Error {
      * @param message - Human-readable error message
      * @param cause - Optional underlying error that caused this error
      */
-    constructor(type: CDCErrorType, message: string, cause?: Error | undefined);
+    constructor(type: CDCErrorType, message: string, cause?: Error);
 }
 /**
  * Configuration for the retry policy.

@@ -35,6 +35,7 @@
 
 import { Author, TagObject, ObjectType } from '../types/objects'
 import { RefErrorCode } from './storage'
+import { GitXError } from '../errors'
 
 const encoder = new TextEncoder()
 
@@ -296,7 +297,7 @@ export type TagErrorCode = RefErrorCode | 'TAG_EXISTS' | 'TAG_NOT_FOUND' | 'INVA
  * }
  * ```
  */
-export class TagError extends Error {
+export class TagError extends GitXError {
   /**
    * Create a new TagError.
    *
@@ -306,10 +307,10 @@ export class TagError extends Error {
    */
   constructor(
     message: string,
-    public readonly code: TagErrorCode,
+    code: TagErrorCode,
     public readonly tagName?: string
   ) {
-    super(message)
+    super(message, code)
     this.name = 'TagError'
   }
 }

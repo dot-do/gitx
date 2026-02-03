@@ -36,6 +36,7 @@
  * ```
  */
 import type { DurableObjectStorage } from './types';
+import { GitXError } from '../errors';
 /**
  * R2 storage interface for reading loose objects and writing bundles.
  */
@@ -224,10 +225,9 @@ export interface LooseObjectInfo {
 /**
  * Error thrown during migration operations.
  */
-export declare class MigrationError extends Error {
-    readonly code: MigrationErrorCode;
-    readonly cause?: Error | undefined;
-    constructor(message: string, code: MigrationErrorCode, cause?: Error | undefined);
+export declare class MigrationError extends GitXError {
+    readonly migrationCode: MigrationErrorCode;
+    constructor(message: string, code: MigrationErrorCode, cause?: Error);
 }
 /**
  * Error codes for migration failures.
@@ -262,6 +262,9 @@ export declare const DEFAULT_CONCURRENCY = 5;
 export declare const DEFAULT_LOOSE_PREFIX = "objects/";
 /** Default bundle prefix */
 export declare const DEFAULT_BUNDLE_PREFIX = "bundles/";
+/**
+ * Build R2 key for a loose object from SHA.
+ */
 /**
  * Migrator for converting loose R2 objects to bundle format.
  *

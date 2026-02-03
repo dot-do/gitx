@@ -36,6 +36,7 @@ import pako from 'pako';
 import { parsePackIndex, lookupObject as lookupPackObject } from '../pack/index';
 import { parsePackHeader, decodeTypeAndSize, PackObjectType, packObjectTypeToString } from '../pack/format';
 import { applyDelta } from '../pack/delta';
+import { GitXError } from '../errors';
 /**
  * Error thrown by filesystem operations.
  *
@@ -58,9 +59,7 @@ import { applyDelta } from '../pack/delta';
  *   }
  * }
  */
-export class FSAdapterError extends Error {
-    code;
-    path;
+export class FSAdapterError extends GitXError {
     /**
      * Creates a new FSAdapterError.
      *
@@ -68,15 +67,18 @@ export class FSAdapterError extends Error {
      * @param code - Error code for programmatic handling
      * @param path - Optional path related to the error
      */
+    /** Optional path related to the error */
+    path;
     constructor(message, 
     /** Error code for programmatic handling */
     code, 
     /** Optional path related to the error */
     path) {
-        super(message);
-        this.code = code;
-        this.path = path;
+        super(message, code);
         this.name = 'FSAdapterError';
+        if (path !== undefined) {
+            this.path = path;
+        }
     }
 }
 // ============================================================================
@@ -142,7 +144,7 @@ export async function isGitRepository(repoPath) {
                 // .git file (worktree) - read the actual gitdir path
                 const content = await fs.readFile(gitPath, 'utf8');
                 const match = content.match(/^gitdir:\s*(.+)$/m);
-                if (match) {
+                if (match && match[1]) {
                     const actualGitDir = path.resolve(repoPath, match[1].trim());
                     return await isValidGitDir(actualGitDir);
                 }
@@ -187,7 +189,7 @@ export async function isBareRepository(gitDir) {
         if (await fileExists(configPath)) {
             const content = await fs.readFile(configPath, 'utf8');
             const match = content.match(/bare\s*=\s*(true|false)/i);
-            if (match) {
+            if (match && match[1]) {
                 return match[1].toLowerCase() === 'true';
             }
         }
@@ -301,7 +303,7 @@ class FSIndexImpl {
             let entryPath;
             if (this.version === 4) {
                 // Version 4 uses path prefix compression
-                const prefixLen = data[offset++];
+                const prefixLen = data[offset++] ?? 0;
                 const suffixStart = offset;
                 let suffixEnd = suffixStart;
                 while (data[suffixEnd] !== 0 && suffixEnd < data.length) {
@@ -410,14 +412,14 @@ class FSConfigImpl {
             }
             // Section header: [section] or [section "subsection"]
             const sectionMatch = trimmed.match(/^\[([^\s\]"]+)(?:\s+"([^"]+)")?\]$/);
-            if (sectionMatch) {
+            if (sectionMatch && sectionMatch[1]) {
                 currentSection = sectionMatch[1].toLowerCase();
-                currentSubsection = sectionMatch[2] || '';
+                currentSubsection = sectionMatch[2] ?? '';
                 continue;
             }
             // Key-value pair
             const kvMatch = trimmed.match(/^([^\s=]+)\s*=\s*(.*)$/);
-            if (kvMatch && currentSection) {
+            if (kvMatch && kvMatch[1] && kvMatch[2] !== undefined && currentSection) {
                 const key = kvMatch[1].toLowerCase();
                 let value = kvMatch[2].trim();
                 // Handle quoted values
@@ -438,7 +440,7 @@ class FSConfigImpl {
         await this.loadConfig();
         const fullKey = `${section.toLowerCase()}.${key.toLowerCase()}`;
         const values = this.config.get(fullKey);
-        return values && values.length > 0 ? values[values.length - 1] : null;
+        return values && values.length > 0 ? (values[values.length - 1] ?? null) : null;
     }
     async getAll(section, key) {
         await this.loadConfig();
@@ -449,8 +451,9 @@ class FSConfigImpl {
         await this.loadConfig();
         const result = new Map();
         for (const [key, values] of this.config) {
-            if (values.length > 0) {
-                result.set(key, values[values.length - 1]);
+            const lastValue = values[values.length - 1];
+            if (values.length > 0 && lastValue !== undefined) {
+                result.set(key, lastValue);
             }
         }
         return result;
@@ -566,10 +569,10 @@ class FSPackReaderImpl {
         if (type === PackObjectType.OBJ_OFS_DELTA) {
             // Read negative offset
             let baseOffset = 0;
-            let byte = packData[dataOffset++];
+            let byte = packData[dataOffset++] ?? 0;
             baseOffset = byte & 0x7f;
             while (byte & 0x80) {
-                byte = packData[dataOffset++];
+                byte = packData[dataOffset++] ?? 0;
                 baseOffset = ((baseOffset + 1) << 7) | (byte & 0x7f);
             }
             const actualBaseOffset = offset - baseOffset;
@@ -764,7 +767,7 @@ class FSAdapterImpl {
             }
             const header = decoder.decode(inflated.subarray(0, nullIndex));
             const match = header.match(/^(blob|tree|commit|tag) (\d+)$/);
-            if (!match) {
+            if (!match || !match[1] || !match[2]) {
                 throw new FSAdapterError(`Invalid object header: ${header}`, 'CORRUPT_OBJECT', objPath);
             }
             const type = match[1];
@@ -1073,9 +1076,8 @@ class FSAdapterImpl {
                 }
                 // Regular ref line: SHA ref-name
                 const match = trimmed.match(/^([0-9a-f]{40})\s+(.+)$/);
-                if (match) {
-                    const [, sha, refName] = match;
-                    this.packedRefs.set(refName, sha.toLowerCase());
+                if (match && match[1] && match[2]) {
+                    this.packedRefs.set(match[2], match[1].toLowerCase());
                 }
             }
         }
@@ -1145,7 +1147,7 @@ export async function createFSAdapter(repoPath, config) {
                 // .git file (worktree)
                 const content = await fs.readFile(gitPath, 'utf8');
                 const match = content.match(/^gitdir:\s*(.+)$/m);
-                if (match) {
+                if (match && match[1]) {
                     gitDir = path.resolve(repoPath, match[1].trim());
                 }
                 else {

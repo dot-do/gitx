@@ -29,6 +29,7 @@
  */
 import { type BundleWriteStorage, type BundleWriterConfig } from '../storage/bundle/writer';
 import { type BundleReadStorage, type BundleReaderConfig } from '../storage/bundle/reader';
+import { GitXError } from '../errors';
 /**
  * SQL parameter types that can be passed to exec().
  */
@@ -302,8 +303,7 @@ export declare const S_IFLNK = 40960;
 /**
  * Base class for filesystem errors.
  */
-declare class FsError extends Error {
-    code: string;
+declare class FsError extends GitXError {
     path?: string;
     constructor(code: string, message: string, path?: string);
 }
