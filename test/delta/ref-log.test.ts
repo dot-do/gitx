@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { RefLog, type RefLogEntry, type RefLogBucket } from '../../src/delta/ref-log'
+import { RefLog, CommitTransactionMap, type RefLogEntry, type RefLogBucket } from '../../src/delta/ref-log'
 
 // ============================================================================
 // Mock R2 Bucket

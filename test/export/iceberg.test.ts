@@ -535,6 +535,282 @@ describe('R2DataCatalog', () => {
     })
   })
 
+  describe('table rename', () => {
+    it('should rename a table within the same namespace', async () => {
+      await catalog.registerTable('gitx', 'old_commits', 'r2://gitx-analytics/commits')
+
+      await catalog.renameTable('gitx', 'old_commits', 'gitx', 'commits')
+
+      const tables = await catalog.listTables('gitx')
+      expect(tables.map(t => t.name)).toContain('commits')
+      expect(tables.map(t => t.name)).not.toContain('old_commits')
+    })
+
+    it('should move a table to a different namespace', async () => {
+      await catalog.registerTable('gitx', 'commits', 'r2://gitx-analytics/commits')
+
+      await catalog.renameTable('gitx', 'commits', 'analytics', 'commits')
+
+      const gitxTables = await catalog.listTables('gitx')
+      expect(gitxTables).toHaveLength(0)
+
+      const analyticsTables = await catalog.listTables('analytics')
+      expect(analyticsTables.map(t => t.name)).toContain('commits')
+    })
+
+    it('should throw NOT_FOUND when source table does not exist', async () => {
+      await expect(
+        catalog.renameTable('gitx', 'nonexistent', 'gitx', 'new_name')
+      ).rejects.toThrow(CatalogError)
+
+      try {
+        await catalog.renameTable('gitx', 'nonexistent', 'gitx', 'new_name')
+      } catch (e) {
+        expect((e as CatalogError).code).toBe('NOT_FOUND')
+      }
+    })
+
+    it('should throw ALREADY_EXISTS when destination table exists', async () => {
+      await catalog.registerTable('gitx', 'source', 'r2://gitx-analytics/source')
+      await catalog.registerTable('gitx', 'dest', 'r2://gitx-analytics/dest')
+
+      await expect(
+        catalog.renameTable('gitx', 'source', 'gitx', 'dest')
+      ).rejects.toThrow(CatalogError)
+
+      try {
+        await catalog.renameTable('gitx', 'source', 'gitx', 'dest')
+      } catch (e) {
+        expect((e as CatalogError).code).toBe('ALREADY_EXISTS')
+      }
+    })
+  })
+
+  describe('namespace operations - extended', () => {
+    it('should get namespace properties', async () => {
+      await catalog.createNamespace(['test'], { owner: 'test-org', env: 'prod' })
+
+      const props = await catalog.getNamespaceProperties(['test'])
+      expect(props.owner).toBe('test-org')
+      expect(props.env).toBe('prod')
+    })
+
+    it('should return empty object for namespace without properties', async () => {
+      await catalog.createNamespace(['empty'])
+
+      const props = await catalog.getNamespaceProperties(['empty'])
+      expect(props).toEqual({})
+    })
+
+    it('should set namespace properties', async () => {
+      await catalog.createNamespace(['test'])
+
+      await catalog.setNamespaceProperties(['test'], { key1: 'value1' })
+      let props = await catalog.getNamespaceProperties(['test'])
+      expect(props.key1).toBe('value1')
+
+      // Should merge with existing
+      await catalog.setNamespaceProperties(['test'], { key2: 'value2' })
+      props = await catalog.getNamespaceProperties(['test'])
+      expect(props.key1).toBe('value1')
+      expect(props.key2).toBe('value2')
+    })
+
+    it('should drop an empty namespace', async () => {
+      await catalog.createNamespace(['empty'])
+
+      await catalog.dropNamespace(['empty'])
+
+      const namespaces = await catalog.listNamespaces()
+      expect(namespaces).not.toContainEqual(['empty'])
+    })
+
+    it('should throw NOT_FOUND when dropping non-existent namespace', async () => {
+      await expect(catalog.dropNamespace(['nonexistent'])).rejects.toThrow(CatalogError)
+
+      try {
+        await catalog.dropNamespace(['nonexistent'])
+      } catch (e) {
+        expect((e as CatalogError).code).toBe('NOT_FOUND')
+      }
+    })
+
+    it('should throw CONFLICT when dropping non-empty namespace', async () => {
+      await catalog.registerTable('gitx', 'commits', 'r2://gitx-analytics/commits')
+
+      await expect(catalog.dropNamespace(['gitx'])).rejects.toThrow(CatalogError)
+
+      try {
+        await catalog.dropNamespace(['gitx'])
+      } catch (e) {
+        expect((e as CatalogError).code).toBe('CONFLICT')
+        expect((e as CatalogError).details?.tables).toContain('commits')
+      }
+    })
+  })
+
+  describe('snapshot expiration', () => {
+    it('should expire snapshots older than threshold', async () => {
+      await catalog.registerTable('gitx', 'commits', 'r2://gitx-analytics/commits')
+
+      const now = Date.now()
+      const oldTime = now - 1000 * 60 * 60 * 24 * 30 // 30 days ago
+
+      // Add old snapshot
+      const oldSnapshot = {
+        snapshot_id: 1000,
+        sequence_number: 1,
+        timestamp_ms: oldTime,
+        manifest_list: 'r2://gitx-analytics/commits/metadata/snap-1000.avro',
+        summary: { operation: 'append' as const },
+      }
+      await catalog.updateTable('gitx', 'commits', [
+        { action: 'add-snapshot', snapshot: oldSnapshot },
+        { action: 'set-snapshot-ref', ref_name: 'main', type: 'branch', snapshot_id: 1000 },
+      ])
+
+      // Add recent snapshot
+      const recentSnapshot = {
+        snapshot_id: 2000,
+        sequence_number: 2,
+        timestamp_ms: now,
+        manifest_list: 'r2://gitx-analytics/commits/metadata/snap-2000.avro',
+        summary: { operation: 'append' as const },
+      }
+      await catalog.updateTable('gitx', 'commits', [
+        { action: 'add-snapshot', snapshot: recentSnapshot },
+        { action: 'set-snapshot-ref', ref_name: 'main', type: 'branch', snapshot_id: 2000 },
+      ])
+
+      // Expire snapshots older than 7 days
+      const expiredCount = await catalog.expireSnapshots(
+        'gitx',
+        'commits',
+        now - 1000 * 60 * 60 * 24 * 7, // 7 days ago
+        1 // retain at least 1
+      )
+
+      expect(expiredCount).toBe(1)
+
+      // Verify old snapshot is gone
+      const metadata = await catalog.getTable('gitx', 'commits')
+      expect(metadata.snapshots?.map(s => s.snapshot_id)).not.toContain(1000)
+      expect(metadata.snapshots?.map(s => s.snapshot_id)).toContain(2000)
+    })
+
+    it('should retain minimum number of snapshots', async () => {
+      await catalog.registerTable('gitx', 'commits', 'r2://gitx-analytics/commits')
+
+      const now = Date.now()
+      const oldTime = now - 1000 * 60 * 60 * 24 * 30
+
+      // Add only old snapshots
+      for (let i = 0; i < 3; i++) {
+        const snapshot = {
+          snapshot_id: 1000 + i,
+          sequence_number: i + 1,
+          timestamp_ms: oldTime + i * 1000,
+          manifest_list: `r2://gitx-analytics/commits/metadata/snap-${1000 + i}.avro`,
+          summary: { operation: 'append' as const },
+        }
+        await catalog.updateTable('gitx', 'commits', [
+          { action: 'add-snapshot', snapshot },
+          { action: 'set-snapshot-ref', ref_name: 'main', type: 'branch', snapshot_id: 1000 + i },
+        ])
+      }
+
+      // Try to expire all (older than now), but retain 2
+      const expiredCount = await catalog.expireSnapshots('gitx', 'commits', now, 2)
+
+      expect(expiredCount).toBe(1) // Only 1 expired, 2 retained
+
+      const metadata = await catalog.getTable('gitx', 'commits')
+      expect(metadata.snapshots).toHaveLength(2)
+    })
+
+    it('should return 0 when no snapshots to expire', async () => {
+      await catalog.registerTable('gitx', 'commits', 'r2://gitx-analytics/commits')
+
+      const expiredCount = await catalog.expireSnapshots('gitx', 'commits', Date.now(), 1)
+      expect(expiredCount).toBe(0)
+    })
+  })
+
+  describe('requirement validation - extended', () => {
+    it('should validate assert-last-assigned-field-id', async () => {
+      await catalog.registerTable('gitx', 'commits', 'r2://gitx-analytics/commits')
+
+      const metadata = await catalog.getTable('gitx', 'commits')
+      const actualFieldId = metadata.last_column_id
+
+      // Should pass with correct value
+      await expect(
+        catalog.updateTable('gitx', 'commits', [], [
+          { type: 'assert-last-assigned-field-id', last_assigned_field_id: actualFieldId },
+        ])
+      ).resolves.toBeDefined()
+
+      // Should fail with wrong value
+      await expect(
+        catalog.updateTable('gitx', 'commits', [], [
+          { type: 'assert-last-assigned-field-id', last_assigned_field_id: 999 },
+        ])
+      ).rejects.toThrow(CatalogError)
+    })
+
+    it('should validate assert-default-spec-id', async () => {
+      await catalog.registerTable('gitx', 'commits', 'r2://gitx-analytics/commits')
+
+      // Should pass with correct value (default is 0)
+      await expect(
+        catalog.updateTable('gitx', 'commits', [], [
+          { type: 'assert-default-spec-id', default_spec_id: 0 },
+        ])
+      ).resolves.toBeDefined()
+
+      // Should fail with wrong value
+      await expect(
+        catalog.updateTable('gitx', 'commits', [], [
+          { type: 'assert-default-spec-id', default_spec_id: 5 },
+        ])
+      ).rejects.toThrow(CatalogError)
+    })
+
+    it('should validate assert-default-sort-order-id', async () => {
+      await catalog.registerTable('gitx', 'commits', 'r2://gitx-analytics/commits')
+
+      // Should pass with correct value (default is 0)
+      await expect(
+        catalog.updateTable('gitx', 'commits', [], [
+          { type: 'assert-default-sort-order-id', default_sort_order_id: 0 },
+        ])
+      ).resolves.toBeDefined()
+
+      // Should fail with wrong value
+      await expect(
+        catalog.updateTable('gitx', 'commits', [], [
+          { type: 'assert-default-sort-order-id', default_sort_order_id: 3 },
+        ])
+      ).rejects.toThrow(CatalogError)
+    })
+
+    it('should include details in requirement validation errors', async () => {
+      await catalog.registerTable('gitx', 'commits', 'r2://gitx-analytics/commits')
+
+      try {
+        await catalog.updateTable('gitx', 'commits', [], [
+          { type: 'assert-default-spec-id', default_spec_id: 999 },
+        ])
+        expect.fail('Should have thrown')
+      } catch (e) {
+        expect(e).toBeInstanceOf(CatalogError)
+        expect((e as CatalogError).code).toBe('CONFLICT')
+        expect((e as CatalogError).details?.expected).toBe(999)
+        expect((e as CatalogError).details?.actual).toBe(0)
+      }
+    })
+  })
+
   describe('R2 key generation', () => {
     it('should generate catalog paths without prefix', async () => {
       // Verify through side effects: namespace file is written at correct path

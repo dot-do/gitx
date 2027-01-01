@@ -195,3 +195,91 @@ export {
   UNPACK_LIMITS as WIRE_UNPACK_LIMITS,
   type UnpackOptions as ReceivePackUnpackOptions,
 } from './receive-pack'
+
+// SSH Protocol Support
+export {
+  // Constants
+  SSH_VERSION_STRING,
+  SSH_PACKET_HEADER_SIZE,
+  SSH_MIN_PACKET_SIZE,
+  SSH_MAX_PACKET_SIZE,
+  SSH_MAX_VERSION_LINE_LENGTH,
+  SSHMessageType,
+  SSHDisconnectReason,
+  SSHChannelOpenFailure,
+
+  // Utility functions
+  readUint32BE,
+  writeUint32BE,
+  readSSHString,
+  readSSHStringAsText,
+  writeSSHString,
+  writeSSHTextString,
+  readSSHNameList,
+  writeSSHNameList,
+  concatBytes as concatSSHBytes,
+  randomBytes as randomSSHBytes,
+
+  // Version string
+  parseSSHVersionString,
+  formatSSHVersionString,
+
+  // Packet parsing
+  parseSSHPacket,
+  formatSSHPacket,
+  getSSHPacketTotalLength,
+
+  // Key exchange
+  parseKexInit,
+  formatKexInit,
+  createServerKexInit,
+  negotiateAlgorithm,
+  negotiateAllAlgorithms,
+
+  // Channel operations
+  parseChannelOpen,
+  formatChannelOpenConfirmation,
+  formatChannelOpenFailure,
+  parseChannelRequest,
+  parseExecRequest,
+  parseGitSSHCommand,
+  formatChannelData,
+  parseChannelData,
+  formatChannelEOF,
+  formatChannelClose,
+  formatChannelWindowAdjust,
+
+  // Authentication
+  parseUserAuthRequest,
+  formatUserAuthFailure,
+  formatUserAuthSuccess,
+  formatUserAuthPkOk,
+
+  // Disconnect
+  formatDisconnect,
+  parseDisconnect,
+
+  // Service request
+  parseServiceRequest,
+  formatServiceAccept,
+
+  // Connection class
+  SSHConnection,
+
+  // Types
+  type SSHKeyExchangeAlgorithm,
+  type SSHHostKeyAlgorithm,
+  type SSHEncryptionAlgorithm,
+  type SSHMACAlgorithm,
+  type SSHCompressionAlgorithm,
+  type SSHKexInit,
+  type SSHPacket,
+  type SSHChannel,
+  type SSHConnectionState,
+  type SSHAuthMethod,
+  type SSHPublicKey,
+  type SSHAuthRequest,
+  type GitSSHCommand,
+  type SSHConnectionCallbacks,
+  type NegotiatedAlgorithms,
+} from './ssh-protocol'

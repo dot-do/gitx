@@ -378,14 +378,31 @@ export class R2DataCatalog {
     requirements?: TableRequirement[]
   ): Promise<TableMetadata> {
     let lastError: Error | null = null
+    let requirementsValidated = false
 
     for (let attempt = 0; attempt < this.maxRetries; attempt++) {
       try {
-        return await this.tryUpdateTable(namespace, table, updates, requirements)
+        // Only validate requirements on the first attempt - requirement failures
+        // are not retriable (they indicate the client's assumption was wrong, not
+        // a concurrent modification race)
+        const result = await this.tryUpdateTable(
+          namespace,
+          table,
+          updates,
+          requirements,
+          requirementsValidated // skip validation after first attempt
+        )
+        return result
       } catch (error) {
         if (error instanceof CatalogError && error.code === 'CONFLICT') {
+          // Check if this is a requirement validation failure (has expected/actual in details)
+          // Requirement validation failures should NOT be retried
+          if (error.details?.expected !== undefined || error.details?.ref !== undefined) {
+            throw error // Re-throw requirement validation errors immediately
+          }
           // Concurrent modification detected, retry
           lastError = error
+          requirementsValidated = true // Don't re-validate on retry
           // Small exponential backoff: 10ms, 20ms, 40ms, ...
           await new Promise(resolve => setTimeout(resolve, 10 * Math.pow(2, attempt)))
           continue
@@ -411,13 +428,14 @@ export class R2DataCatalog {
     namespace: string,
     table: string,
     updates: TableUpdate[],
-    requirements?: TableRequirement[]
+    requirements?: TableRequirement[],
+    skipRequirementValidation = false
   ): Promise<TableMetadata> {
     // Get current metadata with version info
     const { metadata: current, locationData, locationEtag } = await this.getTableWithVersion(namespace, table)
 
-    // Validate requirements
-    if (requirements) {
+    // Validate requirements (only on first attempt - requirement failures are not retriable)
+    if (requirements && !skipRequirementValidation) {
       for (const req of requirements) {
         this.validateRequirement(current, req)
       }
@@ -558,6 +576,224 @@ export class R2DataCatalog {
     }
   }
 
+  /**
+   * Renames a table within a namespace or moves it to another namespace.
+   *
+   * @param fromNamespace - Source namespace
+   * @param fromTable - Source table name
+   * @param toNamespace - Destination namespace
+   * @param toTable - Destination table name
+   */
+  async renameTable(
+    fromNamespace: string,
+    fromTable: string,
+    toNamespace: string,
+    toTable: string
+  ): Promise<void> {
+    const sameNamespace = fromNamespace === toNamespace
+
+    // Verify source table exists
+    const sourceTables = await this.listTables(fromNamespace)
+    if (!sourceTables.some(t => t.name === fromTable)) {
+      throw new CatalogError(`Table ${fromNamespace}.${fromTable} not found`, 'NOT_FOUND')
+    }
+
+    // Verify destination table doesn't exist (only if different from source)
+    if (fromTable !== toTable || !sameNamespace) {
+      const destTables = sameNamespace ? sourceTables : await this.listTables(toNamespace)
+      if (destTables.some(t => t.name === toTable)) {
+        throw new CatalogError(`Table ${toNamespace}.${toTable} already exists`, 'ALREADY_EXISTS')
+      }
+    }
+
+    // Ensure destination namespace exists
+    if (!sameNamespace) {
+      const namespaces = await this.listNamespaces()
+      if (!namespaces.some(ns => ns.join('.') === toNamespace)) {
+        await this.createNamespace([toNamespace])
+      }
+    }
+
+    // Get source table location data
+    const sourceLocationPath = this.catalogPath(`namespaces/${fromNamespace}/${fromTable}/location.json`)
+    const sourceLocationObj = await this.bucket.get(sourceLocationPath)
+    if (!sourceLocationObj) {
+      throw new CatalogError(`Location data for ${fromNamespace}.${fromTable} not found`, 'NOT_FOUND')
+    }
+    const locationData = await sourceLocationObj.json<LocationData>()
+
+    // Write location pointer to new path
+    await this.bucket.put(
+      this.catalogPath(`namespaces/${toNamespace}/${toTable}/location.json`),
+      JSON.stringify(locationData, null, 2),
+      { httpMetadata: { contentType: 'application/json' } }
+    )
+
+    if (sameNamespace) {
+      // Same namespace: update tables list atomically (remove old, add new)
+      const newTablesList = sourceTables
+        .filter(t => t.name !== fromTable)
+        .map(t => t.name)
+      newTablesList.push(toTable)
+      await this.bucket.put(
+        this.catalogPath(`namespaces/${fromNamespace}/tables.json`),
+        JSON.stringify({ tables: newTablesList }, null, 2),
+        { httpMetadata: { contentType: 'application/json' } }
+      )
+    } else {
+      // Different namespaces: update both tables lists
+      // Update destination tables list
+      const destTables = await this.listTables(toNamespace)
+      const destTablesList = destTables.map(t => t.name)
+      destTablesList.push(toTable)
+      await this.bucket.put(
+        this.catalogPath(`namespaces/${toNamespace}/tables.json`),
+        JSON.stringify({ tables: destTablesList }, null, 2),
+        { httpMetadata: { contentType: 'application/json' } }
+      )
+
+      // Remove from source tables list
+      const sourceTablesList = sourceTables.filter(t => t.name !== fromTable).map(t => t.name)
+      await this.bucket.put(
+        this.catalogPath(`namespaces/${fromNamespace}/tables.json`),
+        JSON.stringify({ tables: sourceTablesList }, null, 2),
+        { httpMetadata: { contentType: 'application/json' } }
+      )
+    }
+
+    // Delete source location pointer (only if paths are different)
+    if (sourceLocationPath !== this.catalogPath(`namespaces/${toNamespace}/${toTable}/location.json`)) {
+      await this.bucket.delete(sourceLocationPath)
+    }
+  }
+
+  /**
+   * Gets namespace properties.
+   *
+   * @param namespace - Namespace to get properties for
+   * @returns Namespace properties or empty object if none exist
+   */
+  async getNamespaceProperties(namespace: string[]): Promise<Record<string, string>> {
+    const key = namespace.join('.')
+    const propsPath = this.catalogPath(`namespaces/${key}/properties.json`)
+    const obj = await this.bucket.get(propsPath)
+    if (!obj) return {}
+    return obj.json<Record<string, string>>()
+  }
+
+  /**
+   * Sets namespace properties (merges with existing).
+   *
+   * @param namespace - Namespace to update
+   * @param properties - Properties to set (merged with existing)
+   */
+  async setNamespaceProperties(namespace: string[], properties: Record<string, string>): Promise<void> {
+    const existing = await this.getNamespaceProperties(namespace)
+    const merged = { ...existing, ...properties }
+    const key = namespace.join('.')
+
+    await this.bucket.put(
+      this.catalogPath(`namespaces/${key}/properties.json`),
+      JSON.stringify(merged, null, 2),
+      { httpMetadata: { contentType: 'application/json' } }
+    )
+  }
+
+  /**
+   * Drops a namespace if it is empty.
+   *
+   * @param namespace - Namespace to drop
+   * @throws CatalogError if namespace is not empty or doesn't exist
+   */
+  async dropNamespace(namespace: string[]): Promise<void> {
+    const key = namespace.join('.')
+    const namespaces = await this.listNamespaces()
+
+    if (!namespaces.some(ns => ns.join('.') === key)) {
+      throw new CatalogError(`Namespace ${key} not found`, 'NOT_FOUND')
+    }
+
+    // Check if namespace has tables
+    const tables = await this.listTables(key)
+    if (tables.length > 0) {
+      throw new CatalogError(
+        `Namespace ${key} is not empty (contains ${tables.length} table(s))`,
+        'CONFLICT',
+        { tables: tables.map(t => t.name) }
+      )
+    }
+
+    // Remove from namespaces list
+    const updatedNamespaces = namespaces.filter(ns => ns.join('.') !== key)
+    await this.bucket.put(
+      this.catalogPath('namespaces.json'),
+      JSON.stringify({ namespaces: updatedNamespaces }, null, 2),
+      { httpMetadata: { contentType: 'application/json' } }
+    )
+
+    // Delete namespace properties if they exist
+    await this.bucket.delete(this.catalogPath(`namespaces/${key}/properties.json`)).catch(() => {
+      // Properties may not exist, ignore errors
+    })
+
+    // Delete tables.json if it exists (should be empty but clean up anyway)
+    await this.bucket.delete(this.catalogPath(`namespaces/${key}/tables.json`)).catch(() => {
+      // May not exist, ignore errors
+    })
+  }
+
+  /**
+   * Expires old snapshots from a table, removing them from metadata.
+   *
+   * This operation does not delete the underlying data files - use
+   * removeOrphanFiles for that.
+   *
+   * @param namespace - Catalog namespace
+   * @param table - Table name
+   * @param olderThanMs - Expire snapshots older than this timestamp
+   * @param retainLast - Minimum number of snapshots to retain (default: 1)
+   * @returns Number of snapshots expired
+   */
+  async expireSnapshots(
+    namespace: string,
+    table: string,
+    olderThanMs: number,
+    retainLast = 1
+  ): Promise<number> {
+    const metadata = await this.getTable(namespace, table)
+    const snapshots = metadata.snapshots ?? []
+
+    if (snapshots.length <= retainLast) {
+      return 0 // Nothing to expire
+    }
+
+    // Sort by timestamp (newest first) and determine which to keep
+    const sorted = [...snapshots].sort((a, b) => b.timestamp_ms - a.timestamp_ms)
+    const toKeep = sorted.slice(0, retainLast)
+    const candidates = sorted.slice(retainLast)
+
+    // Expire candidates older than threshold
+    const expiredIds: number[] = []
+    for (const snapshot of candidates) {
+      if (snapshot.timestamp_ms < olderThanMs) {
+        expiredIds.push(snapshot.snapshot_id)
+      } else {
+        toKeep.push(snapshot)
+      }
+    }
+
+    if (expiredIds.length === 0) {
+      return 0
+    }
+
+    // Update table to remove expired snapshots
+    await this.updateTable(namespace, table, [
+      { action: 'remove-snapshots', snapshot_ids: expiredIds },
+    ])
+
+    return expiredIds.length
+  }
+
   // ===========================================================================
   // Private Methods
   // ===========================================================================
@@ -576,24 +812,78 @@ export class R2DataCatalog {
     switch (req.type) {
       case 'assert-create':
         throw new CatalogError('Table already exists', 'ALREADY_EXISTS')
+
       case 'assert-table-uuid':
         if (metadata.table_uuid !== req.uuid) {
-          throw new CatalogError('Table UUID mismatch', 'CONFLICT')
+          throw new CatalogError('Table UUID mismatch', 'CONFLICT', {
+            expected: req.uuid,
+            actual: metadata.table_uuid,
+          })
         }
         break
+
       case 'assert-current-schema-id':
         if (metadata.current_schema_id !== req.current_schema_id) {
-          throw new CatalogError('Schema ID mismatch', 'CONFLICT')
+          throw new CatalogError('Schema ID mismatch', 'CONFLICT', {
+            expected: req.current_schema_id,
+            actual: metadata.current_schema_id,
+          })
         }
         break
+
       case 'assert-ref-snapshot-id':
         validateRefName(req.ref)
         const refSnapshotId = metadata.refs?.[req.ref]?.snapshot_id ?? null
         if (refSnapshotId !== req.snapshot_id) {
-          throw new CatalogError(`Ref ${req.ref} snapshot mismatch`, 'CONFLICT')
+          throw new CatalogError(`Ref ${req.ref} snapshot mismatch`, 'CONFLICT', {
+            ref: req.ref,
+            expected: req.snapshot_id,
+            actual: refSnapshotId,
+          })
         }
         break
-      // Add other requirement types as needed
+
+      case 'assert-last-assigned-field-id':
+        if (metadata.last_column_id !== req.last_assigned_field_id) {
+          throw new CatalogError('Last assigned field ID mismatch', 'CONFLICT', {
+            expected: req.last_assigned_field_id,
+            actual: metadata.last_column_id,
+          })
+        }
+        break
+
+      case 'assert-last-assigned-partition-id':
+        if (metadata.last_partition_id !== req.last_assigned_partition_id) {
+          throw new CatalogError('Last assigned partition ID mismatch', 'CONFLICT', {
+            expected: req.last_assigned_partition_id,
+            actual: metadata.last_partition_id,
+          })
+        }
+        break
+
+      case 'assert-default-spec-id':
+        if (metadata.default_spec_id !== req.default_spec_id) {
+          throw new CatalogError('Default spec ID mismatch', 'CONFLICT', {
+            expected: req.default_spec_id,
+            actual: metadata.default_spec_id,
+          })
+        }
+        break
+
+      case 'assert-default-sort-order-id':
+        if (metadata.default_sort_order_id !== req.default_sort_order_id) {
+          throw new CatalogError('Default sort order ID mismatch', 'CONFLICT', {
+            expected: req.default_sort_order_id,
+            actual: metadata.default_sort_order_id,
+          })
+        }
+        break
+
+      default:
+        // Exhaustive check: if this line errors at compile time,
+        // a new requirement type was added that needs handling
+        const _exhaustiveCheck: never = req
+        throw new CatalogError(`Unknown requirement type: ${(_exhaustiveCheck as TableRequirement).type}`, 'INTERNAL')
     }
   }
 

@@ -23,9 +23,12 @@ export {
 // Ref Log
 export {
   RefLog,
+  CommitTransactionMap,
   type RefLogEntry,
   type RefState,
   type RefLogBucket,
+  type CommitTransaction,
+  type LoadOptions,
 } from './ref-log'
 
 // Branch - aliased to avoid conflicts with ops/branch
@@ -42,6 +45,11 @@ export {
   computeChanges,
   findCommonAncestor,
   canFastForward,
+  applyMergeResult,
+  resolveAndApplyMerge,
+  recordMerge,
   type MergeConflict as DeltaMergeConflict,
   type MergeResult as DeltaMergeResult,
+  type ApplyMergeOptions,
+  type ConflictResolution,
 } from './merge'

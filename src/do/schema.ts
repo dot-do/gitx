@@ -223,6 +223,33 @@ CREATE TABLE IF NOT EXISTS bundle_metadata (
 );
 CREATE INDEX IF NOT EXISTS idx_bundle_metadata_sealed_at ON bundle_metadata(sealed_at);
 CREATE INDEX IF NOT EXISTS idx_bundle_metadata_compacted ON bundle_metadata(compacted);
+
+-- Webhook subscriptions for push/PR notifications
+CREATE TABLE IF NOT EXISTS webhooks (
+  id TEXT PRIMARY KEY,
+  url TEXT NOT NULL,
+  secret TEXT NOT NULL,
+  events TEXT NOT NULL DEFAULT '["push"]',
+  active INTEGER NOT NULL DEFAULT 1,
+  content_type TEXT NOT NULL DEFAULT 'json',
+  insecure_ssl INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_webhooks_active ON webhooks(active);
+CREATE INDEX IF NOT EXISTS idx_webhooks_created_at ON webhooks(created_at);
+
+-- Webhook delivery log for debugging and retry tracking
+CREATE TABLE IF NOT EXISTS webhook_deliveries (
+  id TEXT PRIMARY KEY,
+  webhook_id TEXT NOT NULL REFERENCES webhooks(id) ON DELETE CASCADE,
+  event TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  result TEXT NOT NULL,
+  delivered_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_webhook_id ON webhook_deliveries(webhook_id);
+CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_delivered_at ON webhook_deliveries(delivered_at);
 `
 
 /**
@@ -232,7 +259,7 @@ CREATE INDEX IF NOT EXISTS idx_bundle_metadata_compacted ON bundle_metadata(comp
  * Used by validateSchema() to verify all required tables exist.
  * @internal
  */
-const REQUIRED_TABLES = ['objects', 'object_index', 'hot_objects', 'wal', 'refs', 'git', 'git_branches', 'git_content', 'exec', 'bundle_index', 'bundle_metadata']
+const REQUIRED_TABLES = ['objects', 'object_index', 'hot_objects', 'wal', 'refs', 'git', 'git_branches', 'git_content', 'exec', 'bundle_index', 'bundle_metadata', 'webhooks', 'webhook_deliveries']
 
 // ============================================================================
 // Thin Coordinator Schema (v2)
@@ -341,12 +368,39 @@ CREATE TABLE IF NOT EXISTS bundle_metadata (
 );
 CREATE INDEX IF NOT EXISTS idx_bundle_metadata_sealed_at ON bundle_metadata(sealed_at);
 CREATE INDEX IF NOT EXISTS idx_bundle_metadata_compacted ON bundle_metadata(compacted);
+
+-- Webhook subscriptions for push/PR notifications
+CREATE TABLE IF NOT EXISTS webhooks (
+  id TEXT PRIMARY KEY,
+  url TEXT NOT NULL,
+  secret TEXT NOT NULL,
+  events TEXT NOT NULL DEFAULT '["push"]',
+  active INTEGER NOT NULL DEFAULT 1,
+  content_type TEXT NOT NULL DEFAULT 'json',
+  insecure_ssl INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_webhooks_active ON webhooks(active);
+CREATE INDEX IF NOT EXISTS idx_webhooks_created_at ON webhooks(created_at);
+
+-- Webhook delivery log for debugging and retry tracking
+CREATE TABLE IF NOT EXISTS webhook_deliveries (
+  id TEXT PRIMARY KEY,
+  webhook_id TEXT NOT NULL REFERENCES webhooks(id) ON DELETE CASCADE,
+  event TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  result TEXT NOT NULL,
+  delivered_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_webhook_id ON webhook_deliveries(webhook_id);
+CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_delivered_at ON webhook_deliveries(delivered_at);
 `
 
 /**
  * Required tables for the thin coordinator schema.
  */
-const THIN_REQUIRED_TABLES = ['refs', 'bloom_filter', 'sha_cache', 'compaction_journal', 'compaction_retries', 'write_buffer_wal', 'bundle_index', 'bundle_metadata']
+const THIN_REQUIRED_TABLES = ['refs', 'bloom_filter', 'sha_cache', 'compaction_journal', 'compaction_retries', 'write_buffer_wal', 'bundle_index', 'bundle_metadata', 'webhooks', 'webhook_deliveries']
 
 /**
  * Optional legacy tables that may exist during migration.

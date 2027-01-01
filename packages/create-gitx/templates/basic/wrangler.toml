@@ -1,0 +1,42 @@
+# Wrangler configuration for {{PROJECT_NAME}}
+name = "{{PROJECT_NAME}}"
+main = "src/worker.ts"
+compatibility_date = "2024-12-18"
+compatibility_flags = ["nodejs_compat"]
+
+# Durable Objects
+# Using GitRepoDOSQL for SQLite-backed storage (~50x lower cost)
+[durable_objects]
+bindings = [
+  { name = "GITX", class_name = "GitRepoDOSQL" }
+]
+
+# Migration v1: SQLite-backed class
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["GitRepoDOSQL"]
+
+# R2 buckets for git object storage
+# Create these in the Cloudflare dashboard before deploying
+
+# Large git objects (>1MB) stored as raw content-addressable blobs
+[[r2_buckets]]
+binding = "R2"
+bucket_name = "{{R2_OBJECTS}}"
+
+# Git packfiles (legacy, being migrated to Parquet)
+[[r2_buckets]]
+binding = "PACK_STORAGE"
+bucket_name = "{{R2_PACKS}}"
+
+# Parquet files for git objects, refs, and analytics
+[[r2_buckets]]
+binding = "ANALYTICS_BUCKET"
+bucket_name = "{{R2_ANALYTICS}}"
+
+# Observability
+[observability]
+enabled = true
+
+# Note: Set secrets via `wrangler secret put <SECRET_NAME>`
+# - GITHUB_WEBHOOK_SECRET: For verifying GitHub webhook signatures

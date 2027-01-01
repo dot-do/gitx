@@ -193,3 +193,43 @@ export {
   type MirrorSyncResult,
   type MirrorState,
 } from './mirror'
+
+// Bisect Operations
+export {
+  bisectStart,
+  bisectGood,
+  bisectBad,
+  bisectSkip,
+  bisectNext,
+  bisectReset,
+  bisectLog,
+  bisectVisualize,
+  bisectRun,
+  type BisectStatus,
+  type BisectState,
+  type BisectNextResult,
+  type BisectStartOptions,
+} from './bisect'
+
+// Submodule Operations
+export {
+  GITLINK_MODE,
+  GITMODULES_PATH,
+  parseGitmodules,
+  serializeGitmodules,
+  isGitlink,
+  createGitlinkEntry,
+  getSubmodules,
+  getSubmodule,
+  parseGitmodulesBlob,
+  createGitmodulesBlob,
+  addSubmoduleConfig,
+  removeSubmoduleConfig,
+  updateSubmoduleConfig,
+  isValidSubmodulePath,
+  isValidSubmoduleUrl,
+  type SubmoduleConfig,
+  type SubmoduleEntry,
+  type AddSubmoduleOptions,
+  type AddSubmoduleResult,
+} from './submodule'

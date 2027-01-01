@@ -21,6 +21,12 @@
     "prepublishOnly": "pnpm build",
     "version": "changeset version"
   },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
   "keywords": [
     "git",
     "cloudflare",

@@ -1,0 +1,60 @@
+# Source files (TypeScript)
+src/
+core/
+*.ts
+!*.d.ts
+
+# Test files
+test/
+tests/
+*.test.ts
+*.test.js
+*.spec.ts
+*.spec.js
+vitest.config*.ts
+vitest.*.config.ts
+
+# Development configuration
+.github/
+.changeset/
+.husky/
+.wrangler/
+.beads/
+.claude/
+docs/
+docs.td/
+bench/
+packages/
+
+# Build and tool configs
+tsconfig.json
+wrangler.toml
+wrangler.jsonc
+eslint.config.*
+.eslintrc*
+.prettierrc*
+.editorconfig
+.gitattributes
+
+# Dev artifacts
+coverage/
+.nyc_output/
+*.log
+*.tgz
+
+# Cloudflare / Wrangler specific
+r2-lifecycle-policies.json
+
+# Misc files
+AGENTS.md
+CLAUDE.md
+CNAME
+App.mdx
+App.tsx
+index.ts
+Site.tsx
+
+# Lock files (consumers will use their own)
+pnpm-lock.yaml
+package-lock.json
+yarn.lock

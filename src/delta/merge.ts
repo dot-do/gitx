@@ -163,3 +163,149 @@ export function canFastForward(ours: DeltaBranch, theirs: DeltaBranch): 'ours' |
   if (theirs.getBranchEntries().length === 0) return 'ours'
   return false
 }
+
+/** Options for applying a merge result. */
+export interface ApplyMergeOptions {
+  /** Timestamp for the merge entries (default: Date.now()) */
+  timestamp?: number
+  /** If true, only apply non-conflicting changes (default: false) */
+  skipConflicts?: boolean
+}
+
+/** Resolution for a single conflict. */
+export interface ConflictResolution {
+  /** The ref name being resolved */
+  ref_name: string
+  /** The chosen SHA (or '' to delete) */
+  resolved_sha: string
+}
+
+/**
+ * Apply a successful merge result to a target RefLog.
+ *
+ * Takes the merged state from threeWayMerge and creates new RefLog entries
+ * that transition from the target's current state to the merged state.
+ *
+ * @param target - The RefLog to apply the merge to
+ * @param mergeResult - The result from threeWayMerge
+ * @param options - Options for the apply operation
+ * @returns Array of created RefLogEntry objects
+ * @throws Error if merge has unresolved conflicts and skipConflicts is false
+ */
+export function applyMergeResult(
+  target: RefLog,
+  mergeResult: MergeResult,
+  options: ApplyMergeOptions = {},
+): RefLogEntry[] {
+  const { timestamp = Date.now(), skipConflicts = false } = options
+
+  if (!mergeResult.success && !skipConflicts) {
+    throw new Error(
+      `Cannot apply merge with ${mergeResult.conflicts.length} unresolved conflicts. ` +
+      'Resolve conflicts first or set skipConflicts: true.',
+    )
+  }
+
+  const entries: RefLogEntry[] = []
+  const currentState = target.replayState()
+
+  // Apply each merged ref state
+  for (const [ref_name, refState] of mergeResult.merged) {
+    const currentSha = currentState.get(ref_name)?.sha ?? ''
+
+    // Skip if no change needed
+    if (currentSha === refState.sha) continue
+
+    const entry = target.append(ref_name, currentSha, refState.sha, timestamp)
+    entries.push(entry)
+  }
+
+  // Handle deletions: refs that exist in current state but not in merged state
+  for (const [ref_name, refState] of currentState) {
+    if (!mergeResult.merged.has(ref_name)) {
+      // This ref was deleted in the merge
+      const entry = target.append(ref_name, refState.sha, '', timestamp)
+      entries.push(entry)
+    }
+  }
+
+  return entries
+}
+
+/**
+ * Resolve conflicts and apply the merge result.
+ *
+ * @param target - The RefLog to apply the merge to
+ * @param mergeResult - The result from threeWayMerge
+ * @param resolutions - Resolutions for each conflict
+ * @param options - Options for the apply operation
+ * @returns Array of created RefLogEntry objects
+ * @throws Error if not all conflicts are resolved
+ */
+export function resolveAndApplyMerge(
+  target: RefLog,
+  mergeResult: MergeResult,
+  resolutions: ConflictResolution[],
+  options: ApplyMergeOptions = {},
+): RefLogEntry[] {
+  const { timestamp = Date.now() } = options
+
+  // Verify all conflicts are resolved
+  const conflictRefs = new Set(mergeResult.conflicts.map(c => c.ref_name))
+  const resolvedRefs = new Set(resolutions.map(r => r.ref_name))
+
+  const unresolvedConflicts = [...conflictRefs].filter(ref => !resolvedRefs.has(ref))
+  if (unresolvedConflicts.length > 0) {
+    throw new Error(
+      `Unresolved conflicts for refs: ${unresolvedConflicts.join(', ')}`,
+    )
+  }
+
+  // Create a new merged state including resolutions
+  const resolvedMerged = new Map(mergeResult.merged)
+  for (const resolution of resolutions) {
+    if (resolution.resolved_sha === '') {
+      resolvedMerged.delete(resolution.ref_name)
+    } else {
+      resolvedMerged.set(resolution.ref_name, {
+        ref_name: resolution.ref_name,
+        sha: resolution.resolved_sha,
+        version: 0, // Will be set by the append
+      })
+    }
+  }
+
+  // Apply the resolved merge
+  const resolvedResult: MergeResult = {
+    success: true,
+    merged: resolvedMerged,
+    conflicts: [],
+    baseVersion: mergeResult.baseVersion,
+  }
+
+  return applyMergeResult(target, resolvedResult, { timestamp })
+}
+
+/**
+ * Create a merge commit entry that records the merge in the log.
+ *
+ * This is useful for tracking merge operations in the transaction history.
+ * The merge entry uses a special ref format: refs/merge/{branch1}+{branch2}
+ *
+ * @param target - The RefLog to record the merge in
+ * @param oursBranchName - Name of the first branch
+ * @param theirsBranchName - Name of the second branch
+ * @param mergeCommitSha - SHA of the merge commit (optional)
+ * @param timestamp - Timestamp for the entry
+ * @returns The created RefLogEntry
+ */
+export function recordMerge(
+  target: RefLog,
+  oursBranchName: string,
+  theirsBranchName: string,
+  mergeCommitSha: string,
+  timestamp: number = Date.now(),
+): RefLogEntry {
+  const mergeRef = `refs/merge/${oursBranchName}+${theirsBranchName}`
+  return target.append(mergeRef, '', mergeCommitSha, timestamp)
+}
