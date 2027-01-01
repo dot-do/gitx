@@ -2,6 +2,37 @@
 
 > Git. Edge-Native. AI-First.
 
+## Getting Started
+
+### 1. Install
+
+```bash
+npm install gitx.do
+```
+
+### 2. Import and Use
+
+```typescript
+import { gitx } from 'gitx.do'
+
+const changes = await gitx`what changed today?`
+const commits = await gitx`commits this week by sarah`
+```
+
+### 3. Deploy Your Own
+
+```bash
+npx create-dotdo gitx
+```
+
+### What's Next
+
+- [gitx.do](https://gitx.do) - Full documentation
+- [Docs](https://docs.gitx.do) - API reference
+- [Discord](https://discord.gg/dotdo) - Community support
+
+---
+
 GitHub charges $21/user/month for features Git gives you free. GitLab requires self-hosting a 10GB Docker image. Bitbucket exists for some reason. All of them treat your repository as their asset, your history as their leverage, your workflows as their lock-in.
 
 **gitx.do** is Git reimplemented on Cloudflare Durable Objects. Your repositories run on infrastructure you control. Pack files, wire protocol, delta compression - all at the edge.
